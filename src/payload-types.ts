@@ -313,13 +313,11 @@ export interface Event {
   code: string;
   name: string;
   date: string;
-  venue: string;
   /**
-   * Pick an accent color for this event card and badges across the portal.
+   * Optional end time. Gate scanning & check-in stay open from 2 hours before start until 2 hours after end (fallback cutoff: 6 hours after start if left blank).
    */
-  color?: ('sky' | 'emerald' | 'red' | 'amber' | 'indigo' | 'violet' | 'teal' | 'slate') | null;
-  icon?: string | null;
-  iconSvg?: string | null;
+  endDate?: string | null;
+  venue: string;
   /**
    * Define each pricing phase (e.g. Early-Bird, Phase 1, Final Phase) with optional auto-start/end dates, and select reusable Ticket Types from the dropdown.
    */
@@ -362,6 +360,12 @@ export interface Event {
         id?: string | null;
       }[]
     | null;
+  /**
+   * Pick an accent color for this event card and badges across the portal.
+   */
+  color?: ('sky' | 'emerald' | 'red' | 'amber' | 'indigo' | 'violet' | 'teal' | 'slate') | null;
+  icon?: string | null;
+  iconSvg?: string | null;
   /**
    * Auto-generated Ed25519 public key (hex) for offline QR verification.
    */
@@ -479,7 +483,7 @@ export interface Booking {
   transferredAt?: string | null;
   transferredBy?: (number | null) | User;
   /**
-   * Optional UPI Ref # or cash handover note when transferred to Treasurer.
+   * Optional UPI Ref # or Razorpay payment ID.
    */
   transferReference?: string | null;
   treasurerVerified?: boolean | null;
@@ -833,10 +837,8 @@ export interface EventsSelect<T extends boolean = true> {
   code?: T;
   name?: T;
   date?: T;
+  endDate?: T;
   venue?: T;
-  color?: T;
-  icon?: T;
-  iconSvg?: T;
   phases?:
     | T
     | {
@@ -863,6 +865,9 @@ export interface EventsSelect<T extends boolean = true> {
         price?: T;
         id?: T;
       };
+  color?: T;
+  icon?: T;
+  iconSvg?: T;
   publicKey?: T;
   privateKeyEnc?: T;
   createdBy?: T;

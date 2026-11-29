@@ -10,6 +10,14 @@ import {
   Ticket,
   Wallet,
 } from 'lucide-react'
+import {
+  canBookTickets,
+  canCheckIn,
+  canViewEvents,
+  canViewFinance,
+  canViewHome,
+  getDefaultRouteForUser,
+} from '@/access/roles'
 import { getServerUser } from '@/lib/auth'
 import { isEventPast, isScanAllowedForEventDate } from '@/lib/event-date'
 import { getFinancialYearForDate } from '@/lib/financial-year'
@@ -58,7 +66,7 @@ async function loadHomeData(user: NonNullable<Awaited<ReturnType<typeof getServe
   })
   const activeFyBookings = fyBookings.filter((b) => b.status !== 'cancelled')
 
-  const upcomingEvents = eventsRes.docs.filter((ev) => !isEventPast(ev.date, now))
+  const upcomingEvents = eventsRes.docs.filter((ev) => !isEventPast(ev.date, ev.endDate, now))
   const nextEventDoc = upcomingEvents[0] || null
 
   let nextEvent: EventListItem | null = null
@@ -73,12 +81,13 @@ async function loadHomeData(user: NonNullable<Awaited<ReturnType<typeof getServe
       code: nextEventDoc.code,
       name: nextEventDoc.name,
       date: nextEventDoc.date,
+      endDate: nextEventDoc.endDate || null,
       venue: nextEventDoc.venue,
       color: nextEventDoc.color || 'sky',
       icon: nextEventDoc.icon || null,
       iconSvg: nextEventDoc.iconSvg || null,
-      isPast: isEventPast(nextEventDoc.date, now),
-      isScanOpen: isScanAllowedForEventDate(nextEventDoc.date, now),
+      isPast: isEventPast(nextEventDoc.date, nextEventDoc.endDate, now),
+      isScanOpen: isScanAllowedForEventDate(nextEventDoc.date, nextEventDoc.endDate, now),
       bookingCount: activeEvBookings.length,
       totalPax: activeEvBookings.reduce((sum, b) => sum + (b.totalPax || 0), 0),
       totalRevenue: evBookings.reduce((sum, b) => sum + getNetAmt(b), 0),
@@ -100,35 +109,59 @@ export default async function HomePage() {
   if (!user) {
     redirect('/login')
   }
+  if (!canViewHome(user)) {
+    redirect(getDefaultRouteForUser(user))
+  }
+
+  const allowBook = canBookTickets(user)
+  const allowScan = canCheckIn(user)
+  const allowEvents = canViewEvents(user)
+  const allowFinance = canViewFinance(user)
 
   const { fyCode, eventsCount, totalBookings, totalPax, totalRevenue, nextEvent } =
     await loadHomeData(user)
 
   const tiles = [
-    {
-      href: '/events',
-      label: 'Events',
-      subtitle: `${eventsCount} in ${fyCode}`,
-      icon: Calendar,
-    },
-    {
-      href: '/desk',
-      label: 'Book Tickets',
-      subtitle: `${totalBookings} bookings · ${totalPax} guests`,
-      icon: Ticket,
-    },
-    {
-      href: '/scan',
-      label: 'Gate Scan',
-      subtitle: 'QR scan & check-in',
-      icon: QrCode,
-    },
-    {
-      href: '/finance',
-      label: 'Finance',
-      subtitle: `₹${totalRevenue.toLocaleString('en-IN')} · ${fyCode}`,
-      icon: Wallet,
-    },
+    ...(allowEvents
+      ? [
+          {
+            href: '/events',
+            label: 'Events',
+            subtitle: `${eventsCount} in ${fyCode}`,
+            icon: Calendar,
+          },
+        ]
+      : []),
+    ...(allowBook
+      ? [
+          {
+            href: '/desk',
+            label: 'Book Tickets',
+            subtitle: `${totalBookings} bookings · ${totalPax} guests`,
+            icon: Ticket,
+          },
+        ]
+      : []),
+    ...(allowScan
+      ? [
+          {
+            href: '/scan',
+            label: 'Gate Scan',
+            subtitle: 'QR scan & check-in',
+            icon: QrCode,
+          },
+        ]
+      : []),
+    ...(allowFinance
+      ? [
+          {
+            href: '/finance',
+            label: 'Finance',
+            subtitle: `₹${totalRevenue.toLocaleString('en-IN')} · ${fyCode}`,
+            icon: Wallet,
+          },
+        ]
+      : []),
   ]
 
   return (
@@ -149,7 +182,7 @@ export default async function HomePage() {
         </div>
 
         {nextEvent ? (
-          <EventCard event={nextEvent} />
+          <EventCard event={nextEvent} canBook={allowBook} canScan={allowScan} />
         ) : (
           <div className="rounded-2xl border border-dashed border-neutral-300 bg-white px-5 py-8 text-center">
             <Calendar className="mx-auto h-9 w-9 text-neutral-400" />

@@ -2,6 +2,12 @@ import React from 'react'
 import { redirect } from 'next/navigation'
 import { getPayload } from 'payload'
 import config from '@payload-config'
+import {
+  canBookTickets,
+  canCheckIn,
+  canViewEvents,
+  getDefaultRouteForUser,
+} from '@/access/roles'
 import { getServerUser } from '@/lib/auth'
 import { isEventPast, isScanAllowedForEventDate } from '@/lib/event-date'
 import { EventsListClient } from '@/components/EventsListClient'
@@ -41,12 +47,13 @@ async function loadEventListItems(user: NonNullable<Awaited<ReturnType<typeof ge
         code: ev.code,
         name: ev.name,
         date: ev.date,
+        endDate: ev.endDate || null,
         venue: ev.venue,
         color: ev.color || 'sky',
         icon: ev.icon || null,
         iconSvg: ev.iconSvg || null,
-        isPast: isEventPast(ev.date, now),
-        isScanOpen: isScanAllowedForEventDate(ev.date, now),
+        isPast: isEventPast(ev.date, ev.endDate, now),
+        isScanOpen: isScanAllowedForEventDate(ev.date, ev.endDate, now),
         bookingCount: bookings.totalDocs,
         totalPax: bookings.docs.reduce((s, b) => s + (b.totalPax || 0), 0),
         totalRevenue: bookings.docs.reduce(
@@ -62,12 +69,17 @@ async function loadEventListItems(user: NonNullable<Awaited<ReturnType<typeof ge
 export default async function EventsPage() {
   const user = await getServerUser()
   if (!user) redirect('/login')
+  if (!canViewEvents(user)) redirect(getDefaultRouteForUser(user))
 
   const items = await loadEventListItems(user)
 
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 pb-24">
-      <EventsListClient events={items} />
+      <EventsListClient
+        events={items}
+        canBook={canBookTickets(user)}
+        canScan={canCheckIn(user)}
+      />
     </main>
   )
 }

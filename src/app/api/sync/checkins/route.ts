@@ -3,7 +3,11 @@ import { getPayload } from 'payload'
 import { sql } from '@payloadcms/db-postgres/drizzle'
 import config from '@payload-config'
 import { getRequestUser, userHasRole } from '@/lib/auth'
-import { formatEventDayLabel, isScanAllowedForEventDate } from '@/lib/event-date'
+import {
+  formatScanClosesLabel,
+  formatScanOpensLabel,
+  getEventScanWindowState,
+} from '@/lib/event-date'
 
 interface SyncCheckinItem {
   slotId: number
@@ -18,7 +22,7 @@ export async function POST(request: Request) {
   try {
     const user = await getRequestUser(request)
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (!userHasRole(user, ['gate_staff', 'booking_officer', 'super_admin'])) {
+    if (!userHasRole(user, ['gate_staff', 'super_admin'])) {
       return NextResponse.json({ error: 'Forbidden: Gate Staff role required' }, { status: 403 })
     }
 
@@ -63,6 +67,7 @@ export async function POST(request: Request) {
               b.payment_mode AS "paymentMode",
               b.payment_status AS "paymentStatus",
               e.date AS "eventDate",
+              e.end_date AS "eventEndDate",
               e.name AS "eventName"
             FROM ticket_checkin_slots s
             JOIN bookings b ON b.id = s.booking_id
@@ -83,6 +88,7 @@ export async function POST(request: Request) {
               b.payment_mode AS "paymentMode",
               b.payment_status AS "paymentStatus",
               e.date AS "eventDate",
+              e.end_date AS "eventEndDate",
               e.name AS "eventName"
             FROM bookings b
             JOIN events e ON e.id = b.event_id
@@ -101,6 +107,7 @@ export async function POST(request: Request) {
         paymentMode: string | null
         paymentStatus: string
         eventDate: string
+        eventEndDate: string | null
         eventName: string
       }
     >()
@@ -110,6 +117,7 @@ export async function POST(request: Request) {
       paymentMode: string | null
       paymentStatus: string
       eventDate: string
+      eventEndDate: string | null
       eventName: string
     }>) {
       metaByBookingId.set(Number(row.bookingId), {
@@ -126,6 +134,7 @@ export async function POST(request: Request) {
         paymentMode: string | null
         paymentStatus: string
         eventDate: string
+        eventEndDate: string | null
         eventName: string
       }
     >()
@@ -136,6 +145,7 @@ export async function POST(request: Request) {
       paymentMode: string | null
       paymentStatus: string
       eventDate: string
+      eventEndDate: string | null
       eventName: string
     }>) {
       metaBySlotId.set(Number(row.slotId), {
@@ -154,6 +164,7 @@ export async function POST(request: Request) {
     }> = []
 
     const now = new Date()
+    const isSuperAdmin = userHasRole(user, ['super_admin'])
 
     for (const item of items) {
       const slotId = Number(item.slotId)
@@ -170,10 +181,28 @@ export async function POST(request: Request) {
         continue
       }
 
-      if (!isScanAllowedForEventDate(meta.eventDate, now)) {
+      // Evaluate check-in window against when the offline check-in was recorded
+      // (so check-ins captured during the window still sync after the event ends).
+      const parsedRecordedAt = item.checkedInAt ? new Date(item.checkedInAt) : null
+      const evalTime =
+        parsedRecordedAt &&
+        !Number.isNaN(parsedRecordedAt.getTime()) &&
+        parsedRecordedAt.getTime() <= now.getTime() + 5 * 60 * 1000
+          ? parsedRecordedAt
+          : now
+
+      const windowState = getEventScanWindowState(
+        meta.eventDate,
+        meta.eventEndDate,
+        evalTime,
+      )
+      if (windowState !== 'open' && !isSuperAdmin) {
         blockedBeforeEventDate += 1
         if (!firstBlockedDateLabel) {
-          firstBlockedDateLabel = formatEventDayLabel(meta.eventDate)
+          firstBlockedDateLabel =
+            windowState === 'before'
+              ? `opens ${formatScanOpensLabel(meta.eventDate, meta.eventEndDate, now)}`
+              : `closed ${formatScanClosesLabel(meta.eventDate, meta.eventEndDate)}`
         }
         results.push({ slotId: slotId || 0, status: 'blocked_before_event_date' })
         continue
@@ -257,7 +286,7 @@ export async function POST(request: Request) {
     if (blockedBeforeEventDate > 0 && synced === 0 && alreadyLocked === 0) {
       return NextResponse.json(
         {
-          error: `Gate check-in opens on ${firstBlockedDateLabel || 'event day'}.`,
+          error: `Gate check-in ${firstBlockedDateLabel || 'is outside the allowed event window'}.`,
           synced,
           alreadyLocked,
           blockedBeforeEventDate,

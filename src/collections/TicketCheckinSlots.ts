@@ -5,7 +5,11 @@ import {
   isBookingOfficerOrAdmin,
   isSuperAdmin,
 } from '../access/roles'
-import { formatEventDayLabel, isScanAllowedForEventDate } from '../lib/event-date'
+import {
+  formatScanClosesLabel,
+  formatScanOpensLabel,
+  getEventScanWindowState,
+} from '../lib/event-date'
 
 export const TicketCheckinSlots: CollectionConfig = {
   slug: 'ticket-checkin-slots',
@@ -53,10 +57,33 @@ export const TicketCheckinSlots: CollectionConfig = {
                 depth: 0,
               })
 
-        if (eventObj?.date && !isScanAllowedForEventDate(eventObj.date)) {
-          throw new Error(
-            `Gate check-in opens on ${formatEventDayLabel(eventObj.date)}.`,
+        const isAdmin =
+          Array.isArray(req.user?.roles) && req.user.roles.includes('super_admin')
+
+        if (eventObj?.date && !isAdmin) {
+          const parsedCheckin = data.checkedInAt ? new Date(String(data.checkedInAt)) : null
+          const now = new Date()
+          const evalTime =
+            parsedCheckin &&
+            !Number.isNaN(parsedCheckin.getTime()) &&
+            parsedCheckin.getTime() <= now.getTime() + 5 * 60 * 1000
+              ? parsedCheckin
+              : now
+          const windowState = getEventScanWindowState(
+            eventObj.date,
+            eventObj.endDate,
+            evalTime,
           )
+          if (windowState === 'before') {
+            throw new Error(
+              `Gate check-in opens at ${formatScanOpensLabel(eventObj.date, eventObj.endDate)}.`,
+            )
+          }
+          if (windowState === 'closed') {
+            throw new Error(
+              `Gate check-in closed at ${formatScanClosesLabel(eventObj.date, eventObj.endDate)}.`,
+            )
+          }
         }
         return data
       },

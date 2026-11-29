@@ -1,10 +1,11 @@
 'use client'
 
-import React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   Calendar,
+  ChevronDown,
   Home,
   LayoutDashboard,
   LogOut,
@@ -13,7 +14,16 @@ import {
   Ticket,
   Wallet,
 } from 'lucide-react'
-import type { UserRole } from '@/access/roles'
+import {
+  canAccessAdmin,
+  canBookTickets,
+  canCheckIn,
+  canViewEvents,
+  canViewFinance,
+  canViewHome,
+  getDefaultRouteForUser,
+  type UserRole,
+} from '@/access/roles'
 import Image from 'next/image'
 
 interface AppNavbarProps {
@@ -28,30 +38,68 @@ interface AppNavbarProps {
 export function AppNavbar({ user }: AppNavbarProps) {
   const pathname = usePathname()
   const router = useRouter()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!menuOpen) return
+    function handleClickOutside(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false)
+      }
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [menuOpen])
 
   if (pathname === '/login') {
     return null
   }
 
   const roles = user.roles || []
-  const isSuperAdmin = roles.includes('super_admin')
+  const isSuperAdmin = canAccessAdmin(user)
   const isScanRoute = pathname === '/scan' || pathname.startsWith('/scan/')
+  const homeHref = getDefaultRouteForUser(user)
 
   const bottomNavItems = [
-    { href: '/', label: 'Home', icon: Home },
-    { href: '/events', label: 'Events', icon: Calendar },
-    { href: '/desk', label: 'Booking', icon: Ticket },
-    { href: '/scan', label: 'Gate', icon: QrCode },
-    { href: '/finance', label: 'Finance', icon: Wallet },
+    ...(canViewHome(user) ? [{ href: '/', label: 'Home', icon: Home }] : []),
+    ...(canViewEvents(user) ? [{ href: '/events', label: 'Events', icon: Calendar }] : []),
+    ...(canBookTickets(user) ? [{ href: '/desk', label: 'Booking', icon: Ticket }] : []),
+    ...(canCheckIn(user) ? [{ href: '/scan', label: 'Gate', icon: QrCode }] : []),
+    ...(canViewFinance(user) ? [{ href: '/finance', label: 'Finance', icon: Wallet }] : []),
   ]
 
+  const navColsClass =
+    bottomNavItems.length === 2
+      ? 'grid-cols-2'
+      : bottomNavItems.length === 3
+        ? 'grid-cols-3'
+        : bottomNavItems.length === 4
+          ? 'grid-cols-4'
+          : 'grid-cols-5'
+
   async function handleLogout() {
+    setMenuOpen(false)
     await fetch('/api/users/logout', { method: 'POST', credentials: 'include' })
     router.push('/login')
     router.refresh()
   }
 
-  const displayName = user.name?.split(' ')[0] || user.email?.split('@')[0] || 'Member'
+  const fullName = user.name?.trim() || user.email?.split('@')[0] || 'Member'
+  const displayName = fullName.split(' ')[0] || 'Member'
+  const initials = fullName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('')
+  const primaryRole = (roles[0] || 'committee').replace(/_/g, ' ')
 
   return (
     <>
@@ -60,7 +108,7 @@ export function AppNavbar({ user }: AppNavbarProps) {
         <header className="no-print sticky top-0 z-30 border-b border-neutral-200 bg-white">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
             <Link
-              href="/"
+              href={homeHref}
               className="flex min-h-11 items-center gap-2.5 rounded-xl pr-2 transition hover:opacity-85"
             >
               <Image
@@ -75,55 +123,93 @@ export function AppNavbar({ user }: AppNavbarProps) {
                   AIAIA Cochin
                 </div>
                 <div className="text-xs font-medium text-neutral-600">
-                  Linear Atelier · Ticketing
+                  Linear Atelier · Ticketing Partner
                 </div>
               </div>
             </Link>
 
-            <div className="flex items-center gap-2">
-              {isSuperAdmin && (
-                <Link
-                  href="/admin"
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-neutral-300 bg-neutral-50 px-3 text-sm font-bold text-neutral-900 transition hover:bg-neutral-100"
-                  title="Open Payload Admin"
-                >
-                  <ShieldCheck className="h-4 w-4 text-neutral-700" />
-                  <span className="hidden sm:inline">Admin</span>
-                </Link>
-              )}
-
-              <div className="hidden text-right sm:block sm:px-1">
-                <div className="text-sm font-bold leading-tight text-neutral-950">
-                  {displayName}
-                </div>
-                <div className="text-xs font-semibold capitalize text-neutral-600">
-                  {(roles[0] || 'committee').replace(/_/g, ' ')}
-                </div>
-              </div>
-
+            <div className="relative" ref={menuRef}>
               <button
                 type="button"
-                onClick={handleLogout}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3 text-sm font-bold text-neutral-800 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
-                title="Sign out"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((prev) => !prev)}
+                className="inline-flex items-center gap-2 rounded-full border border-neutral-300 bg-white p-0 md:px-1.5 md:py-1 md:pr-5 text-left transition hover:bg-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-950"
               >
-                <LogOut className="h-4 w-4 shrink-0" />
-                <span>Sign out</span>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-xs font-extrabold text-white">
+                  {initials || 'M'}
+                </span>
+                <div className="hidden leading-tight sm:block">
+                  <div className="text-sm font-bold text-neutral-950">{displayName}</div>
+                  <div className="text-xs font-semibold capitalize text-neutral-600">
+                    {primaryRole}
+                  </div>
+                </div>
+                {/* <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-neutral-600 transition-transform ${menuOpen ? 'rotate-180' : ''
+                    }`}
+                /> */}
               </button>
+
+              {menuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 z-50 mt-2 w-60 overflow-hidden rounded-2xl border border-neutral-200 bg-white p-1.5 shadow-xl"
+                >
+                  <div className="px-3 py-2.5">
+                    <div className="truncate text-sm font-extrabold text-neutral-950">
+                      {fullName}
+                    </div>
+                    {user.email && (
+                      <div className="mt-0.5 truncate text-xs text-neutral-600">
+                        {user.email}
+                      </div>
+                    )}
+                    <div className="mt-1.5 inline-flex rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-bold capitalize text-neutral-700">
+                      {primaryRole}
+                    </div>
+                  </div>
+
+                  <div className="my-1 border-t border-neutral-200" />
+
+                  {isSuperAdmin && (
+                    <Link
+                      href="/admin"
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                      className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-sm font-bold text-neutral-900 transition hover:bg-neutral-100"
+                    >
+                      <ShieldCheck className="h-4 w-4 shrink-0 text-neutral-700" />
+                      <span>Admin Panel</span>
+                    </Link>
+                  )}
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleLogout}
+                    className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-sm font-bold text-rose-700 transition hover:bg-rose-50"
+                  >
+                    <LogOut className="h-4 w-4 shrink-0" />
+                    <span>Sign out</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </header>
       )}
 
-      {/* Fixed Bottom Navigation Bar (High-contrast light on standard pages, dark on /scan) */}
-      <nav
-        aria-label="Primary Navigation"
-        className={`no-print fixed inset-x-0 bottom-0 z-40 border-t ${isScanRoute
+      {/* Fixed Bottom Navigation Bar (only shown when user has 2+ destinations) */}
+      {bottomNavItems.length > 1 && (
+        <nav
+          aria-label="Primary Navigation"
+          className={`no-print fixed inset-x-0 bottom-0 z-40 border-t ${isScanRoute
             ? 'border-neutral-800 bg-neutral-950'
             : 'border-neutral-200 bg-white'
-          }`}
-      >
-        <div className="mx-auto grid max-w-xl grid-cols-5 px-1.5 py-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+            }`}
+        >
+          <div className={`mx-auto grid max-w-xl ${navColsClass} px-1.5 py-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]`}>
           {bottomNavItems.map((item) => {
             const Icon = item.icon
             const active =
@@ -137,20 +223,20 @@ export function AppNavbar({ user }: AppNavbarProps) {
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
                 className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 text-xs font-bold transition ${isScanRoute
-                    ? active
-                      ? 'text-white'
-                      : 'text-neutral-400 hover:text-neutral-200'
-                    : active
-                      ? 'text-neutral-950'
-                      : 'text-neutral-600 hover:text-neutral-950'
+                  ? active
+                    ? 'text-white'
+                    : 'text-neutral-400 hover:text-neutral-200'
+                  : active
+                    ? 'text-neutral-950'
+                    : 'text-neutral-600 hover:text-neutral-950'
                   }`}
               >
                 <span
                   className={`flex h-8 w-12 items-center justify-center rounded-full transition ${active
-                      ? isScanRoute
-                        ? 'bg-white text-neutral-950'
-                        : 'bg-neutral-900 text-white'
-                      : 'bg-transparent'
+                    ? isScanRoute
+                      ? 'bg-white text-neutral-950'
+                      : 'bg-neutral-900 text-white'
+                    : 'bg-transparent'
                     }`}
                 >
                   <Icon className="h-5 w-5" />
@@ -159,8 +245,9 @@ export function AppNavbar({ user }: AppNavbarProps) {
               </Link>
             )
           })}
-        </div>
-      </nav>
+          </div>
+        </nav>
+      )}
     </>
   )
 }

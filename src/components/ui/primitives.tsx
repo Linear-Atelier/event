@@ -311,11 +311,17 @@ export function SegmentedTabs<T extends string>({
 
   return (
     <div role="tablist" className={`${containerLayout} ${className}`}>
-      {items.map((item) => {
+      {items.map((item, idx) => {
         const Icon = item.icon
         const active = value === item.key
         const iconOnly = compact && !active && Boolean(Icon)
-        let activeCls = 'bg-neutral-900 text-white shadow-xs'
+        const tooltipAlign =
+          idx === 0
+            ? 'left-0'
+            : idx === items.length - 1
+              ? 'right-0'
+              : 'left-1/2 -translate-x-1/2'
+        let activeCls = 'bg-white text-neutral-900 shadow-xs'
         let inactiveCls = 'bg-transparent text-neutral-700 hover:bg-white/70 hover:text-neutral-950'
 
         if (item.tone === 'amber') {
@@ -337,9 +343,9 @@ export function SegmentedTabs<T extends string>({
             onClick={() => onChange(item.key)}
             className={`group relative inline-flex items-center justify-center gap-2 rounded-xl text-sm font-bold transition ${compact
               ? iconOnly
-                ? 'min-h-11 min-w-11 shrink-0 px-6'
-                : 'min-h-11 flex-1 px-3.5'
-              : 'min-h-12 flex-1 px-3'
+                ? 'min-h-11 shrink-0 px-5 sm:px-6'
+                : 'min-h-11 min-w-0 flex-1 px-3.5'
+              : 'min-h-12 min-w-0 flex-1 px-3'
               } ${active ? activeCls : inactiveCls}`}
           >
             {Icon && <Icon className="h-4 w-4 shrink-0" />}
@@ -347,7 +353,7 @@ export function SegmentedTabs<T extends string>({
             {iconOnly && (
               <span
                 role="tooltip"
-                className="pointer-events-none absolute -top-9 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-lg bg-neutral-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-md transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                className={`pointer-events-none absolute -top-9 z-20 hidden whitespace-nowrap rounded-lg bg-neutral-900 px-2.5 py-1 text-xs font-semibold text-white shadow-md group-hover:block group-focus-visible:block ${tooltipAlign}`}
               >
                 {item.label}
               </span>

@@ -1,6 +1,7 @@
 import type { Payload } from 'payload'
 import type { Event, TicketType, User } from '@/payload-types'
 import { signQRPayload } from './crypto'
+import { formatBookingClosesLabel, isBookingOpenForEvent } from './event-date'
 import { expandEventTables } from './event-tables'
 import { sendBookingNotifications } from './notifications'
 import {
@@ -86,6 +87,12 @@ export async function createFullBooking(input: CreateBookingInput) {
 
   if (!eventDoc) {
     throw new Error('Event not found.')
+  }
+
+  if (!isBookingOpenForEvent(eventDoc.date, eventDoc.endDate)) {
+    throw new Error(
+      `Bookings for ${eventDoc.name} closed at ${formatBookingClosesLabel(eventDoc.date, eventDoc.endDate)}.`,
+    )
   }
 
   // Build lookup map of embedded phases -> tickets directly from eventDoc

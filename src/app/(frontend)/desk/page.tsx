@@ -2,7 +2,9 @@ import React from 'react'
 import { redirect } from 'next/navigation'
 import { getPayload } from 'payload'
 import config from '@payload-config'
-import { getServerUser, userHasRole } from '@/lib/auth'
+import { canBookTickets, getDefaultRouteForUser } from '@/access/roles'
+import { getServerUser } from '@/lib/auth'
+import { isEventPast } from '@/lib/event-date'
 import { expireStalePendingBookings } from '@/lib/razorpay'
 import { BookingDeskClient } from '@/components/BookingDeskClient'
 
@@ -13,6 +15,7 @@ export default async function BookingDeskPage(props: {
 }) {
   const user = await getServerUser()
   if (!user) redirect('/login')
+  if (!canBookTickets(user)) redirect(getDefaultRouteForUser(user))
 
   const sp = await props.searchParams
   const payload = await getPayload({ config })
@@ -27,8 +30,14 @@ export default async function BookingDeskPage(props: {
     depth: 0,
   })
 
-  const initialEventId = sp.eventId ? Number(sp.eventId) : eventsRes.docs[0]?.id || null
-  const canCreate = userHasRole(user, ['booking_officer', 'super_admin'])
+  const now = new Date()
+  const nextUpcomingEvent =
+    eventsRes.docs.find((e) => !isEventPast(e.date, e.endDate, now)) ||
+    eventsRes.docs[eventsRes.docs.length - 1] ||
+    null
+
+  const initialEventId = sp.eventId ? Number(sp.eventId) : nextUpcomingEvent?.id || null
+  const canCreate = true
 
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 lg:max-w-5xl pb-24">
@@ -38,6 +47,7 @@ export default async function BookingDeskPage(props: {
           code: e.code,
           name: e.name,
           date: e.date,
+          endDate: e.endDate || null,
           venue: e.venue,
         }))}
         initialEventId={initialEventId}

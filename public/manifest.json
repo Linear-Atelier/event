@@ -1,7 +1,7 @@
 {
-  "name": "AIAIA Cochin Gate Scanner",
-  "short_name": "AIAIA Gate",
-  "description": "Offline-first Event Ticketing & Gate Check-In PWA — AIAIA Cochin Branch · Linear Atelier",
+  "name": "AIAIA Cochin - Manager by Linear Atelier",
+  "short_name": "AIAIA Cochin",
+  "description": "Manager for AIAIA Cochin Branch · Linear Atelier",
   "start_url": "/scan",
   "scope": "/",
   "display": "standalone",

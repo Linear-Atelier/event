@@ -23,7 +23,14 @@ import {
 } from 'lucide-react'
 
 import { getEventColorTheme } from '@/lib/event-colors'
-import { formatEventDayLabel } from '@/lib/event-date'
+import {
+  formatBookingClosesLabel,
+  formatScanClosesLabel,
+  formatScanLockedButtonLabel,
+  formatScanOpensLabel,
+  getEventScanWindowState,
+  isBookingOpenForEvent,
+} from '@/lib/event-date'
 import { ResendPassModal, type ResendChannel } from '@/components/ResendPassModal'
 import { ManageBookingModal } from '@/components/ManageBookingModal'
 import { TicketPassModal } from '@/components/TicketPassModal'
@@ -130,6 +137,7 @@ interface EventDashboardClientProps {
     code: string
     name: string
     date: string
+    endDate?: string | null
     venue: string
     color?: string | null
     publicKey?: string | null
@@ -143,6 +151,9 @@ interface EventDashboardClientProps {
   totalSlots: number
   checkedInSlots: number
   canManage?: boolean
+  canBook?: boolean
+  canScan?: boolean
+  canViewAccounts?: boolean
 }
 
 type TabKey = 'bookings' | 'seating' | 'accounts' | 'attendance'
@@ -169,6 +180,9 @@ export function EventDashboardClient({
   totalSlots,
   checkedInSlots,
   canManage = false,
+  canBook = false,
+  canScan = false,
+  canViewAccounts = false,
 }: EventDashboardClientProps) {
   const router = useRouter()
   const [activeTab, setActiveTab] = useState<TabKey>('bookings')
@@ -325,34 +339,57 @@ export function EventDashboardClient({
           </div>
         }
         actions={
-          <>
-            <Link
-              href={`/desk?eventId=${event.id}`}
-              className={buttonClasses({ variant: 'secondary', size: 'md' })}
-            >
-              <Ticket className="h-4 w-4" />
-              Book Tickets
-            </Link>
-            {event.isScanOpen === false ? (
-              <Button
-                type="button"
-                variant="secondary"
-                disabled
-                title={`Gate scan opens on ${formatEventDayLabel(event.date)}`}
-              >
-                <Lock className="h-4 w-4" />
-                Opens {formatEventDayLabel(event.date)}
-              </Button>
-            ) : (
-              <Link
-                href={`/scan?eventId=${event.id}`}
-                className={buttonClasses({ variant: 'primary', size: 'md' })}
-              >
-                <QrCode className="h-4 w-4" />
-                Gate Scan
-              </Link>
-            )}
-          </>
+          canBook || canScan ? (
+            <>
+              {canBook &&
+                (isBookingOpenForEvent(event.date, event.endDate) ? (
+                  <Link
+                    href={`/desk?eventId=${event.id}`}
+                    className={buttonClasses({ variant: 'secondary', size: 'md' })}
+                  >
+                    <Ticket className="h-4 w-4" />
+                    Book Tickets
+                  </Link>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled
+                    title={`Bookings closed at ${formatBookingClosesLabel(event.date, event.endDate)}`}
+                  >
+                    <Lock className="h-4 w-4" />
+                    Booking Closed
+                  </Button>
+                ))}
+              {canScan &&
+                (event.isScanOpen === false ? (() => {
+                  const winState = getEventScanWindowState(event.date, event.endDate)
+                  const lockTitle =
+                    winState === 'closed'
+                      ? `Gate scan closed at ${formatScanClosesLabel(event.date, event.endDate)}`
+                      : `Gate scan opens ${formatScanOpensLabel(event.date, event.endDate)}`
+                  return (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled
+                      title={lockTitle}
+                    >
+                      <Lock className="h-4 w-4" />
+                      {formatScanLockedButtonLabel(event.date, event.endDate)}
+                    </Button>
+                  )
+                })() : (
+                  <Link
+                    href={`/scan?eventId=${event.id}`}
+                    className={buttonClasses({ variant: 'primary', size: 'md' })}
+                  >
+                    <QrCode className="h-4 w-4" />
+                    Gate Scan
+                  </Link>
+                ))}
+            </>
+          ) : undefined
         }
       />
 
@@ -407,10 +444,16 @@ export function EventDashboardClient({
         onChange={setActiveTab}
         compact
         items={[
-          { key: 'bookings', label: `Bookings (${bookings.length})`, icon: Ticket },
-          { key: 'seating', label: `Seating (${tables.length})`, icon: Armchair },
-          { key: 'accounts', label: 'Accounts', icon: CreditCard },
-          { key: 'attendance', label: `Attendance (${attendancePct}%)`, icon: CheckCircle2 },
+          { key: 'bookings' as const, label: `Bookings (${bookings.length})`, icon: Ticket },
+          { key: 'seating' as const, label: `Seating (${tables.length})`, icon: Armchair },
+          ...(canViewAccounts
+            ? [{ key: 'accounts' as const, label: 'Accounts', icon: CreditCard }]
+            : []),
+          {
+            key: 'attendance' as const,
+            label: `Attendance (${attendancePct}%)`,
+            icon: CheckCircle2,
+          },
         ]}
       />
 
@@ -525,21 +568,17 @@ export function EventDashboardClient({
                       </div>
                     </div>
 
-                    {/* Touch-Friendly 44px Action Footer */}
-                    <div className="grid grid-cols-2 gap-2 border-t border-neutral-200 bg-neutral-50 p-2.5">
-
-                      <button
-                        type="button"
-                        onClick={() => setQrModalBooking(b)}
-                        className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2.5 text-sm font-bold transition ${canManage
-                          ? 'border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-100'
-                          : 'col-span-2 bg-neutral-900 text-white hover:bg-neutral-800'
-                          }`}
-                      >
-                        <QrCode className="h-4 w-4 shrink-0" />
-                        <span>QR</span>
-                      </button>
-                      {canManage && (
+                    {/* Touch-Friendly 44px Action Footer (Booking Officer / Super Admin only) */}
+                    {canManage && (
+                      <div className="grid grid-cols-2 gap-2 border-t border-neutral-200 bg-neutral-50 p-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setQrModalBooking(b)}
+                          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-2.5 text-sm font-bold text-neutral-900 transition hover:bg-neutral-100"
+                        >
+                          <QrCode className="h-4 w-4 shrink-0" />
+                          <span>QR</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => setManageModalBooking(b)}
@@ -548,21 +587,8 @@ export function EventDashboardClient({
                           <SlidersHorizontal className="h-4 w-4 shrink-0" />
                           <span>Manage</span>
                         </button>
-                      )}
-                      {/* <button
-                        type="button"
-                        disabled={resendingId === b.id}
-                        onClick={() => setResendModalBooking(b)}
-                        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-2.5 text-sm font-bold text-neutral-900 transition hover:bg-neutral-100 disabled:opacity-50"
-                      >
-                        {resendingId === b.id ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Send className="h-4 w-4 shrink-0 text-neutral-600" />
-                        )}
-                        <span>{resendingId === b.id ? 'Sending…' : 'Resend'}</span>
-                      </button> */}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 )
               })
@@ -579,7 +605,7 @@ export function EventDashboardClient({
                   <th className="px-4 py-3.5">Guests / Status</th>
                   <th className="px-4 py-3.5">Tables</th>
                   <th className="px-4 py-3.5">Payment</th>
-                  <th className="px-4 py-3.5">Actions</th>
+                  {canManage && <th className="px-4 py-3.5">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-200">
@@ -611,9 +637,9 @@ export function EventDashboardClient({
                         ₹{b.totalAmount.toLocaleString('en-IN')}
                       </div>
                     </td>
-                    <td className="px-4 py-3.5">
-                      <div className="flex items-center gap-2">
-                        {canManage && (
+                    {canManage && (
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() => setManageModalBooking(b)}
@@ -622,21 +648,24 @@ export function EventDashboardClient({
                             <SlidersHorizontal className="h-3.5 w-3.5" />
                             Manage
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setQrModalBooking(b)}
-                          className="inline-flex min-h-10 items-center rounded-xl border border-neutral-300 bg-white px-3 text-xs font-bold text-neutral-900 transition hover:bg-neutral-100"
-                        >
-                          QR
-                        </button>
-                      </div>
-                    </td>
+                          <button
+                            type="button"
+                            onClick={() => setQrModalBooking(b)}
+                            className="inline-flex min-h-10 items-center rounded-xl border border-neutral-300 bg-white px-3 text-xs font-bold text-neutral-900 transition hover:bg-neutral-100"
+                          >
+                            QR
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
                 {filteredBookings.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="px-4 py-10 text-center text-sm text-neutral-600">
+                    <td
+                      colSpan={canManage ? 6 : 5}
+                      className="px-4 py-10 text-center text-sm text-neutral-600"
+                    >
                       No matching bookings found.
                     </td>
                   </tr>

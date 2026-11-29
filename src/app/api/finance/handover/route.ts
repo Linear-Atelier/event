@@ -3,18 +3,34 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 import { getRequestUser, userHasRole } from '@/lib/auth'
 
-type HandoverAction = 'mark_transferred' | 'confirm_received' | 'reset_with_officer'
+type HandoverAction = 'confirm_received' | 'reset_with_officer'
 
 export async function POST(request: Request) {
   try {
     const user = await getRequestUser(request)
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
+    const isTreasurer = userHasRole(user, ['treasurer', 'super_admin'])
+    if (!isTreasurer) {
+      return NextResponse.json(
+        { error: 'Forbidden: Only Treasurer or Super Admin can update receipt status.' },
+        { status: 403 },
+      )
+    }
+
     const body = await request.json()
     const action = body.action as HandoverAction
-    const transferReference = body.transferReference
-      ? String(body.transferReference).trim()
-      : undefined
+    if (action !== 'confirm_received' && action !== 'reset_with_officer') {
+      return NextResponse.json({ error: 'Invalid action' }, { status: 400 })
+    }
+
+    const eventId = Number(body.eventId)
+    if (!Number.isInteger(eventId) || eventId <= 0) {
+      return NextResponse.json(
+        { error: 'A valid eventId is required. Reconciliation must be performed per event.' },
+        { status: 400 },
+      )
+    }
 
     const bookingIds: number[] = Array.isArray(body.bookingIds)
       ? body.bookingIds.map(Number).filter((n: number) => !Number.isNaN(n))
@@ -26,53 +42,36 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'No booking IDs provided' }, { status: 400 })
     }
 
-    const isTreasurer = userHasRole(user, ['treasurer', 'super_admin'])
-    const isOfficer = userHasRole(user, ['booking_officer', 'gate_staff', 'treasurer', 'super_admin'])
-
-    if (action === 'confirm_received' && !isTreasurer) {
-      return NextResponse.json(
-        { error: 'Forbidden: Only Treasurer or Super Admin can confirm funds received.' },
-        { status: 403 },
-      )
-    }
-
-    if ((action === 'mark_transferred' || action === 'reset_with_officer') && !isOfficer) {
-      return NextResponse.json(
-        { error: 'Forbidden: Officer or Treasurer role required.' },
-        { status: 403 },
-      )
-    }
-
     const payload = await getPayload({ config })
+    const uniqueBookingIds = Array.from(new Set(bookingIds))
+    const checkRes = await payload.find({
+      collection: 'bookings',
+      user,
+      overrideAccess: false,
+      depth: 0,
+      where: { id: { in: uniqueBookingIds } },
+      limit: uniqueBookingIds.length,
+    })
+
+    const hasMismatch =
+      checkRes.docs.length !== uniqueBookingIds.length ||
+      checkRes.docs.some((b) => {
+        const bEventId = typeof b.event === 'object' && b.event !== null ? b.event.id : b.event
+        return Number(bEventId) !== eventId
+      })
+
+    if (hasMismatch) {
+      return NextResponse.json(
+        { error: 'All bookings must belong to the selected event.' },
+        { status: 400 },
+      )
+    }
+
     const nowIso = new Date().toISOString()
     const updatedIds: number[] = []
 
-    for (const id of bookingIds) {
-      if (action === 'mark_transferred') {
-        const existing = await payload.findByID({
-          collection: 'bookings',
-          id,
-          user,
-          overrideAccess: false,
-          depth: 0,
-        })
-        if (existing.settlementStatus === 'received_by_treasurer' && !isTreasurer) {
-          continue
-        }
-        await payload.update({
-          collection: 'bookings',
-          id,
-          user,
-          overrideAccess: false,
-          data: {
-            settlementStatus: 'transferred_to_treasurer',
-            transferredAt: nowIso,
-            transferredBy: user.id,
-            transferReference: transferReference || existing.transferReference || null,
-          },
-        })
-        updatedIds.push(id)
-      } else if (action === 'confirm_received') {
+    for (const id of uniqueBookingIds) {
+      if (action === 'confirm_received') {
         await payload.update({
           collection: 'bookings',
           id,
@@ -83,24 +82,10 @@ export async function POST(request: Request) {
             treasurerVerified: true,
             treasurerVerifiedAt: nowIso,
             treasurerVerifiedBy: user.id,
-            ...(transferReference ? { transferReference } : {}),
           },
         })
         updatedIds.push(id)
-      } else if (action === 'reset_with_officer') {
-        const existing = await payload.findByID({
-          collection: 'bookings',
-          id,
-          user,
-          overrideAccess: false,
-          depth: 0,
-        })
-        if (existing.settlementStatus === 'received_by_treasurer' && !isTreasurer) {
-          return NextResponse.json(
-            { error: 'Only Treasurer or Super Admin can revert a confirmed receipt.' },
-            { status: 403 },
-          )
-        }
+      } else {
         await payload.update({
           collection: 'bookings',
           id,
@@ -110,14 +95,9 @@ export async function POST(request: Request) {
             settlementStatus: 'with_officer',
             transferredAt: null,
             transferredBy: null,
-            transferReference: null,
-            ...(isTreasurer
-              ? {
-                  treasurerVerified: false,
-                  treasurerVerifiedAt: null,
-                  treasurerVerifiedBy: null,
-                }
-              : {}),
+            treasurerVerified: false,
+            treasurerVerifiedAt: null,
+            treasurerVerifiedBy: null,
           },
         })
         updatedIds.push(id)
@@ -131,7 +111,7 @@ export async function POST(request: Request) {
       timestamp: nowIso,
     })
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Handover update failed'
+    const message = err instanceof Error ? err.message : 'Receipt update failed'
     return NextResponse.json({ error: message }, { status: 400 })
   }
 }

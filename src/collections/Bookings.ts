@@ -273,7 +273,7 @@ export const Bookings: CollectionConfig = {
         update: fieldBookingOfficerOrAdminUpdate,
       },
     },
-    // Officer -> Treasurer 2-step fund handover tracking
+    // Officer -> Treasurer settlement tracking (Treasurer / Super Admin only)
     {
       name: 'settlementStatus',
       type: 'select',
@@ -288,12 +288,18 @@ export const Bookings: CollectionConfig = {
       admin: {
         position: 'sidebar',
       },
+      access: {
+        update: fieldTreasurerOrAdminUpdate,
+      },
     },
     {
       name: 'transferredAt',
       type: 'date',
       admin: {
         position: 'sidebar',
+      },
+      access: {
+        update: fieldTreasurerOrAdminUpdate,
       },
     },
     {
@@ -303,13 +309,19 @@ export const Bookings: CollectionConfig = {
       admin: {
         position: 'sidebar',
       },
+      access: {
+        update: fieldTreasurerOrAdminUpdate,
+      },
     },
     {
       name: 'transferReference',
       type: 'text',
       admin: {
         position: 'sidebar',
-        description: 'Optional UPI Ref # or cash handover note when transferred to Treasurer.',
+        description: 'Optional UPI Ref # or Razorpay payment ID.',
+      },
+      access: {
+        update: fieldTreasurerOrAdminUpdate,
       },
     },
     // Treasurer-only receipt confirmation fields

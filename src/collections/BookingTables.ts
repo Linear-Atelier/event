@@ -9,7 +9,7 @@ export const BookingTables: CollectionConfig = {
   },
   access: {
     read: isAuthenticated,
-    create: isBookingOrGateOrAdmin,
+    create: isBookingOfficerOrAdmin,
     update: isBookingOfficerOrAdmin,
     delete: isBookingOfficerOrAdmin,
   },

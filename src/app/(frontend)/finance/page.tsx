@@ -2,7 +2,13 @@ import React from 'react'
 import { redirect } from 'next/navigation'
 import { getPayload } from 'payload'
 import config from '@payload-config'
-import { getServerUser, userHasRole } from '@/lib/auth'
+import {
+  canManageFinance,
+  canViewFinance,
+  getDefaultRouteForUser,
+} from '@/access/roles'
+import { getServerUser } from '@/lib/auth'
+import { isEventPast } from '@/lib/event-date'
 import { getFinancialYearForDate, parseFinancialYearCode } from '@/lib/financial-year'
 import { FinanceClient, type SettlementStatus } from '@/components/FinanceClient'
 import type { Event, User } from '@/payload-types'
@@ -14,10 +20,11 @@ export default async function FinancePage(props: {
 }) {
   const user = await getServerUser()
   if (!user) redirect('/login')
+  if (!canViewFinance(user)) redirect(getDefaultRouteForUser(user))
 
   const sp = await props.searchParams
-  const initialEventId = sp.eventId ? Number(sp.eventId) : null
-  const currentFy = getFinancialYearForDate(new Date())
+  const now = new Date()
+  const currentFy = getFinancialYearForDate(now)
   const requestedFy = parseFinancialYearCode(sp.fy)?.code || null
   const payload = await getPayload({ config })
 
@@ -40,13 +47,18 @@ export default async function FinancePage(props: {
     }),
   ])
 
-  const canConfirmReceived = userHasRole(user, ['treasurer', 'super_admin'])
-  const canMarkTransferred = userHasRole(user, [
-    'booking_officer',
-    'gate_staff',
-    'treasurer',
-    'super_admin',
-  ])
+  const sortedAsc = [...eventsRes.docs].sort(
+    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
+  )
+  const recentOrToday = [...sortedAsc]
+    .reverse()
+    .find((e) => new Date(e.date).getTime() <= now.getTime())
+  const upcoming = sortedAsc.find((e) => !isEventPast(e.date, e.endDate, now))
+  const defaultEventId = recentOrToday?.id ?? upcoming?.id ?? eventsRes.docs[0]?.id ?? null
+  const initialEventId = sp.eventId ? Number(sp.eventId) : requestedFy ? null : defaultEventId
+
+  const canConfirmReceived = canManageFinance(user)
+  const canExport = canManageFinance(user)
 
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 lg:max-w-5xl pb-24">
@@ -56,13 +68,14 @@ export default async function FinancePage(props: {
           code: e.code,
           name: e.name,
           date: e.date,
+          endDate: e.endDate || null,
           fyCode: getFinancialYearForDate(e.date).code,
         }))}
         currentFyCode={currentFy.code}
         initialFyCode={requestedFy}
         initialEventId={initialEventId}
         canConfirmReceived={canConfirmReceived}
-        canMarkTransferred={canMarkTransferred}
+        canExport={canExport}
         bookings={bookingsRes.docs.map((b) => {
           const evId = typeof b.event === 'object' ? (b.event as Event).id : b.event
           const officer =
@@ -72,9 +85,7 @@ export default async function FinancePage(props: {
           const settlementStatus: SettlementStatus =
             b.settlementStatus === 'received_by_treasurer' || b.treasurerVerified
               ? 'received_by_treasurer'
-              : b.settlementStatus === 'transferred_to_treasurer'
-                ? 'transferred_to_treasurer'
-                : 'with_officer'
+              : 'with_officer'
 
           return {
             id: b.id,

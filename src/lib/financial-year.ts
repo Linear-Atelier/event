@@ -69,6 +69,14 @@ export function parseFinancialYearCode(code?: string | null): FinancialYearInfo 
   return null
 }
 
+export function getAdjacentFinancialYear(
+  fyCode: string,
+  offsetYears: number,
+): FinancialYearInfo {
+  const parsed = parseFinancialYearCode(fyCode) || getFinancialYearForDate(new Date())
+  return buildFinancialYearInfo(parsed.startYear + offsetYears)
+}
+
 export function compareFinancialYearCodesDesc(a: string, b: string): number {
   const fyA = parseFinancialYearCode(a)
   const fyB = parseFinancialYearCode(b)

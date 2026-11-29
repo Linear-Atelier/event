@@ -8,6 +8,7 @@ import {
   Copy,
   ExternalLink,
   Loader2,
+  Lock,
   Minus,
   Plus,
   Search,
@@ -16,6 +17,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
+import { formatBookingClosesLabel, isBookingOpenForEvent } from '@/lib/event-date'
 import { EventSelectorBar } from '@/components/EventSelectorBar'
 import { ResendPassModal, type ResendChannel } from '@/components/ResendPassModal'
 import { TicketPassModal } from '@/components/TicketPassModal'
@@ -37,6 +39,7 @@ interface EventOption {
   code: string
   name: string
   date: string
+  endDate?: string | null
   venue: string
 }
 
@@ -721,11 +724,32 @@ export function BookingDeskClient({
     }
   }
 
-  const activeEventName =
-    events.find((e) => e.id === selectedEventId)?.name || 'Event'
+  const [nowMs, setNowMs] = useState<number>(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 30_000)
+    return () => clearInterval(id)
+  }, [])
+
+  const activeEvent = useMemo(
+    () => events.find((e) => e.id === selectedEventId) || null,
+    [events, selectedEventId],
+  )
+  const activeEventName = activeEvent?.name || 'Event'
+  const isBookingOpen = useMemo(
+    () =>
+      activeEvent
+        ? isBookingOpenForEvent(activeEvent.date, activeEvent.endDate, new Date(nowMs))
+        : false,
+    [activeEvent, nowMs],
+  )
+  const bookingClosedLabel = useMemo(
+    () =>
+      activeEvent ? formatBookingClosesLabel(activeEvent.date, activeEvent.endDate) : '',
+    [activeEvent],
+  )
 
   const paymentOptions = [
-    { key: 'RAZORPAY', label: 'Razorpay QR' },
+    { key: 'RAZORPAY', label: 'Razorpay' },
     { key: 'CASH', label: 'Cash' },
     { key: 'OFFICER_UPI', label: 'Officer UPI' },
     { key: 'PAY_AT_DOOR', label: 'Pay at Door' },
@@ -760,7 +784,20 @@ export function BookingDeskClient({
         </div>
       )}
 
-      <form onSubmit={handleCreateBooking} className="grid gap-5 lg:grid-cols-5">
+      {!isBookingOpen && activeEvent ? (
+        <Card className="py-10 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-500">
+            <Lock className="h-6 w-6" />
+          </div>
+          <h2 className="mt-3 text-lg font-extrabold text-neutral-950">Bookings Closed</h2>
+          <p className="mx-auto mt-1 max-w-md text-sm text-neutral-600">
+            Bookings for <strong>{activeEvent.name}</strong> closed at{' '}
+            <strong>{bookingClosedLabel}</strong>. Select an upcoming event above to create a new
+            booking.
+          </p>
+        </Card>
+      ) : (
+        <form onSubmit={handleCreateBooking} className="grid gap-5 lg:grid-cols-5">
         {/* Left Columns: Step 1 (Tickets) & Step 2 (Tables) */}
         <div className="space-y-5 lg:col-span-3">
           {/* STEP 1: SELECT TICKETS */}
@@ -1385,6 +1422,7 @@ export function BookingDeskClient({
           </div>
         </div>
       </form>
+      )}
 
       {/* PENDING RAZORPAY PAYMENT MODAL */}
       {pendingPayment && (

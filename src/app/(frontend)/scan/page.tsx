@@ -2,8 +2,9 @@ import React from 'react'
 import { redirect } from 'next/navigation'
 import { getPayload } from 'payload'
 import config from '@payload-config'
-import { getServerUser, userHasRole } from '@/lib/auth'
-import { getISTDateKey, isScanAllowedForEventDate } from '@/lib/event-date'
+import { canAccessAdmin, canCheckIn, getDefaultRouteForUser } from '@/access/roles'
+import { getServerUser } from '@/lib/auth'
+import { isEventPast, isScanAllowedForEventDate } from '@/lib/event-date'
 import { GateScannerClient } from '@/components/GateScannerClient'
 
 export const dynamic = 'force-dynamic'
@@ -13,6 +14,7 @@ export default async function GateScanPage(props: {
 }) {
   const user = await getServerUser()
   if (!user) redirect('/login')
+  if (!canCheckIn(user)) redirect(getDefaultRouteForUser(user))
 
   const sp = await props.searchParams
   const payload = await getPayload({ config })
@@ -26,20 +28,18 @@ export default async function GateScanPage(props: {
     depth: 0,
   })
 
-  const todayKey = getISTDateKey(new Date())
+  const now = new Date()
   const nextUpcomingEvent =
-    eventsRes.docs.find((e) => {
-      const evKey = getISTDateKey(e.date)
-      return !evKey || evKey >= todayKey
-    }) ||
+    eventsRes.docs.find((e) => !isEventPast(e.date, e.endDate, now)) ||
     eventsRes.docs[eventsRes.docs.length - 1] ||
     null
 
   const initialEventId = sp.eventId ? Number(sp.eventId) : nextUpcomingEvent?.id || null
-  const canScan = userHasRole(user, ['gate_staff', 'booking_officer', 'super_admin'])
+  const canScan = true
+  const isSuperAdmin = canAccessAdmin(user)
 
   return (
-    <div className="min-h-[calc(100dvh-4rem)] w-full bg-neutral-950 text-white">
+    <div className="min-h-[calc(100vh-4rem)] w-full bg-neutral-950 text-white">
       <main className="mx-auto w-full max-w-2xl">
         <GateScannerClient
           events={eventsRes.docs.map((e) => ({
@@ -47,11 +47,13 @@ export default async function GateScanPage(props: {
             code: e.code,
             name: e.name,
             date: e.date,
+            endDate: e.endDate || null,
             venue: e.venue,
-            isScanOpen: isScanAllowedForEventDate(e.date),
+            isScanOpen: isScanAllowedForEventDate(e.date, e.endDate, now),
           }))}
           initialEventId={initialEventId}
           canScan={canScan}
+          isSuperAdmin={isSuperAdmin}
         />
       </main>
     </div>

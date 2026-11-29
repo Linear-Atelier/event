@@ -37,6 +37,42 @@ export function isSuperAdminUser(user: unknown): boolean {
   return hasAnyRole(user, ['super_admin'])
 }
 
+export function canAccessAdmin(user: unknown): boolean {
+  return isSuperAdminUser(user)
+}
+
+export function canBookTickets(user: unknown): boolean {
+  return hasAnyRole(user, ['super_admin', 'booking_officer'])
+}
+
+export function canCheckIn(user: unknown): boolean {
+  return hasAnyRole(user, ['super_admin', 'gate_staff'])
+}
+
+export function canViewFinance(user: unknown): boolean {
+  return hasAnyRole(user, ['super_admin', 'treasurer', 'committee_member'])
+}
+
+export function canManageFinance(user: unknown): boolean {
+  return hasAnyRole(user, ['super_admin', 'treasurer'])
+}
+
+export function canViewEvents(user: unknown): boolean {
+  return hasAnyRole(user, ['super_admin', 'committee_member', 'treasurer', 'booking_officer'])
+}
+
+export function canViewHome(user: unknown): boolean {
+  return hasAnyRole(user, ['super_admin', 'committee_member', 'treasurer'])
+}
+
+export function getDefaultRouteForUser(user: unknown): string {
+  if (hasAnyRole(user, ['super_admin', 'committee_member'])) return '/'
+  if (hasAnyRole(user, ['treasurer'])) return '/finance'
+  if (hasAnyRole(user, ['booking_officer'])) return '/desk'
+  if (hasAnyRole(user, ['gate_staff'])) return '/scan'
+  return '/login'
+}
+
 export const isAuthenticated: Access = ({ req }) => Boolean(req.user)
 
 export const isSuperAdmin: Access = ({ req }) => isSuperAdminUser(req.user)

@@ -13,10 +13,22 @@ const nunitoSans = Nunito_Sans({
 })
 
 export const metadata: Metadata = {
-  title: 'AIAIA Cochin Branch — Event Ticketing & Gate Management',
-  description:
-    'Event Ticketing, Smart Seating, Treasurer Reconciliation & Offline Gate Check-In System. Ticketing Partner: Linear Atelier.',
+  title: 'AIAIA Cochin - Manager by Linear Atelier',
+  description: 'Manager for AIAIA Cochin Branch · Linear Atelier',
   manifest: '/manifest.json',
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+    googleBot: {
+      index: false,
+      follow: false,
+      noimageindex: true,
+      'max-video-preview': -1,
+      'max-image-preview': 'none',
+      'max-snippet': -1,
+    },
+  },
 }
 
 export const viewport: Viewport = {
@@ -31,6 +43,9 @@ export default async function RootLayout(props: { children: React.ReactNode }) {
 
   return (
     <html lang="en" className={nunitoSans.variable}>
+      <head>
+        <link href="/favicon.ico" rel="icon" sizes="32x32" />
+      </head>
       <body className="min-h-screen bg-neutral-50 font-sans text-neutral-900 antialiased">
         <Suspense fallback={null}>
           <PageNavigationLoader />

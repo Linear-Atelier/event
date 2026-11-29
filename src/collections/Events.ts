@@ -75,6 +75,7 @@ export const Events: CollectionConfig = {
     {
       name: 'date',
       type: 'date',
+      label: 'Start Date & Time',
       required: true,
       admin: {
         date: {
@@ -83,38 +84,30 @@ export const Events: CollectionConfig = {
       },
     },
     {
+      name: 'endDate',
+      type: 'date',
+      label: 'End Date & Time',
+      admin: {
+        date: {
+          pickerAppearance: 'dayAndTime',
+        },
+        description:
+          'Optional end time. Gate scanning & check-in stay open from 2 hours before start until 2 hours after end (fallback cutoff: 6 hours after start if left blank).',
+      },
+      validate: (value: unknown, { siblingData }: { siblingData?: Record<string, unknown> }) => {
+        if (!value || !siblingData?.date) return true
+        const start = new Date(String(siblingData.date)).getTime()
+        const end = new Date(String(value)).getTime()
+        if (!Number.isNaN(start) && !Number.isNaN(end) && end < start) {
+          return 'End Date & Time must be after Start Date & Time.'
+        }
+        return true
+      },
+    },
+    {
       name: 'venue',
       type: 'text',
       required: true,
-    },
-    {
-      name: 'color',
-      type: 'select',
-      label: 'Event Theme Color',
-      defaultValue: 'sky',
-      options: EVENT_COLOR_OPTIONS,
-      admin: {
-        position: 'sidebar',
-        description: 'Pick an accent color for this event card and badges across the portal.',
-      },
-    },
-    {
-      name: 'icon',
-      type: 'text',
-      label: 'Event Icon (Iconify)',
-      admin: {
-        position: 'sidebar',
-        components: {
-          Field: '/components/admin/IconifyPickerField#IconifyPickerField',
-        },
-      },
-    },
-    {
-      name: 'iconSvg',
-      type: 'text',
-      admin: {
-        hidden: true,
-      },
     },
     {
       name: 'phases',
@@ -255,9 +248,40 @@ export const Events: CollectionConfig = {
       ],
     },
     {
+      name: 'color',
+      type: 'select',
+      label: 'Event Theme Color',
+      defaultValue: 'sky',
+      options: EVENT_COLOR_OPTIONS,
+      admin: {
+        position: 'sidebar',
+        description: 'Pick an accent color for this event card and badges across the portal.',
+      },
+    },
+    {
+      name: 'icon',
+      type: 'text',
+      label: 'Event Icon (Iconify)',
+      admin: {
+        position: 'sidebar',
+        components: {
+          Field: '/components/admin/IconifyPickerField#IconifyPickerField',
+        },
+      },
+    },
+    {
+      name: 'iconSvg',
+      type: 'text',
+      admin: {
+        position: 'sidebar',
+        hidden: true,
+      },
+    },
+    {
       name: 'publicKey',
       type: 'text',
       admin: {
+        position: 'sidebar',
         readOnly: true,
         description: 'Auto-generated Ed25519 public key (hex) for offline QR verification.',
       },
@@ -269,6 +293,7 @@ export const Events: CollectionConfig = {
         read: fieldNeverReadable,
       },
       admin: {
+        position: 'sidebar',
         hidden: true,
       },
     },

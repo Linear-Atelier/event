@@ -185,7 +185,7 @@ export function TicketPassModal({
                       </span>
                       {t.ticketTypeName && (
                         <span className="text-xs font-semibold text-neutral-400">
-                          · {t.ticketTypeName}
+                          {t.ticketTypeName}
                         </span>
                       )}
                     </div>

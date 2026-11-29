@@ -21,7 +21,7 @@ export const BookingTickets: CollectionConfig = {
   },
   access: {
     read: isAuthenticated,
-    create: isBookingOrGateOrAdmin,
+    create: isBookingOfficerOrAdmin,
     update: isBookingOfficerOrAdmin,
     delete: isSuperAdmin,
   },

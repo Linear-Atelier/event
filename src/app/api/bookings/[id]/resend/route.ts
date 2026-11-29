@@ -12,8 +12,11 @@ export async function POST(
   try {
     const user = await getRequestUser(request)
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (!userHasRole(user, ['booking_officer', 'gate_staff', 'treasurer', 'super_admin'])) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    if (!userHasRole(user, ['booking_officer', 'super_admin'])) {
+      return NextResponse.json(
+        { error: 'Forbidden: Booking Officer or Super Admin role required' },
+        { status: 403 },
+      )
     }
 
     const { id } = await context.params

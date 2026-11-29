@@ -7,7 +7,15 @@ import { EmptyState, PageHeader, SegmentedTabs } from '@/components/ui/primitive
 
 export type { EventListItem }
 
-export function EventsListClient({ events }: { events: EventListItem[] }) {
+export function EventsListClient({
+  events,
+  canBook = false,
+  canScan = false,
+}: {
+  events: EventListItem[]
+  canBook?: boolean
+  canScan?: boolean
+}) {
   const [filter, setFilter] = useState<'upcoming' | 'past'>('upcoming')
 
   const upcomingCount = useMemo(() => events.filter((ev) => !ev.isPast).length, [events])
@@ -44,7 +52,7 @@ export function EventsListClient({ events }: { events: EventListItem[] }) {
       ) : (
         <div className="space-y-4">
           {filtered.map((ev) => (
-            <EventCard key={ev.id} event={ev} />
+            <EventCard key={ev.id} event={ev} canBook={canBook} canScan={canScan} />
           ))}
         </div>
       )}

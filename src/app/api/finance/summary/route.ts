@@ -2,13 +2,16 @@ import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 import { sql } from '@payloadcms/db-postgres/drizzle'
 import config from '@payload-config'
-import { getRequestUser } from '@/lib/auth'
+import { getRequestUser, userHasRole } from '@/lib/auth'
 import { getFinancialYearForDate, parseFinancialYearCode } from '@/lib/financial-year'
 
 export async function GET(request: Request) {
   try {
     const user = await getRequestUser(request)
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!userHasRole(user, ['super_admin', 'treasurer', 'committee_member'])) {
+      return NextResponse.json({ error: 'Forbidden: Finance access required' }, { status: 403 })
+    }
 
     const { searchParams } = new URL(request.url)
     const eventIdParam = searchParams.get('eventId')
@@ -34,8 +37,7 @@ export async function GET(request: Request) {
           COALESCE(SUM(CASE WHEN b.status != 'cancelled' THEN b.total_pax ELSE 0 END), 0)::int AS "totalPax",
           COALESCE(SUM(${netExpr}), 0)::numeric AS "totalAmount",
           COALESCE(SUM(CASE WHEN b.settlement_status = 'received_by_treasurer' OR b.treasurer_verified = true THEN ${netExpr} ELSE 0 END), 0)::numeric AS "receivedAmount",
-          COALESCE(SUM(CASE WHEN b.settlement_status = 'transferred_to_treasurer' AND b.treasurer_verified IS NOT TRUE THEN ${netExpr} ELSE 0 END), 0)::numeric AS "transferredAmount",
-          COALESCE(SUM(CASE WHEN (b.settlement_status = 'with_officer' OR b.settlement_status IS NULL) AND b.treasurer_verified IS NOT TRUE THEN ${netExpr} ELSE 0 END), 0)::numeric AS "withOfficerAmount"
+          COALESCE(SUM(CASE WHEN (b.settlement_status IS NULL OR b.settlement_status != 'received_by_treasurer') AND b.treasurer_verified IS NOT TRUE THEN ${netExpr} ELSE 0 END), 0)::numeric AS "withOfficerAmount"
         FROM bookings b
         JOIN events e ON e.id = b.event_id
         ${revenueWhere}
@@ -54,8 +56,7 @@ export async function GET(request: Request) {
           COALESCE(SUM(CASE WHEN b.payment_mode = 'OFFICER_UPI' THEN ${netExpr} ELSE 0 END), 0)::numeric AS "upiAmount",
           COALESCE(SUM(${netExpr}), 0)::numeric AS "totalAmount",
           COALESCE(SUM(CASE WHEN b.settlement_status = 'received_by_treasurer' OR b.treasurer_verified = true THEN ${netExpr} ELSE 0 END), 0)::numeric AS "receivedAmount",
-          COALESCE(SUM(CASE WHEN b.settlement_status = 'transferred_to_treasurer' AND b.treasurer_verified IS NOT TRUE THEN ${netExpr} ELSE 0 END), 0)::numeric AS "transferredAmount",
-          COALESCE(SUM(CASE WHEN (b.settlement_status = 'with_officer' OR b.settlement_status IS NULL) AND b.treasurer_verified IS NOT TRUE THEN ${netExpr} ELSE 0 END), 0)::numeric AS "withOfficerAmount"
+          COALESCE(SUM(CASE WHEN (b.settlement_status IS NULL OR b.settlement_status != 'received_by_treasurer') AND b.treasurer_verified IS NOT TRUE THEN ${netExpr} ELSE 0 END), 0)::numeric AS "withOfficerAmount"
         FROM bookings b
         JOIN events e ON e.id = b.event_id
         LEFT JOIN users u ON u.id = b.collected_by_officer_id
@@ -72,8 +73,7 @@ export async function GET(request: Request) {
           COALESCE(SUM(CASE WHEN b.status = 'pay_at_door' THEN b.total_amount ELSE 0 END), 0)::numeric AS "doorDueRevenue",
           COALESCE(SUM(COALESCE(b.refund_amount, 0)), 0)::numeric AS "totalRefunded",
           COALESCE(SUM(CASE WHEN b.status != 'pay_at_door' AND b.payment_status != 'pending' AND (b.settlement_status = 'received_by_treasurer' OR b.treasurer_verified = true) THEN ${netExpr} ELSE 0 END), 0)::numeric AS "receivedRevenue",
-          COALESCE(SUM(CASE WHEN b.status != 'pay_at_door' AND b.payment_status != 'pending' AND b.settlement_status = 'transferred_to_treasurer' AND b.treasurer_verified IS NOT TRUE THEN ${netExpr} ELSE 0 END), 0)::numeric AS "transferredRevenue",
-          COALESCE(SUM(CASE WHEN b.status != 'pay_at_door' AND b.payment_status != 'pending' AND (b.settlement_status = 'with_officer' OR b.settlement_status IS NULL) AND b.treasurer_verified IS NOT TRUE THEN ${netExpr} ELSE 0 END), 0)::numeric AS "withOfficerRevenue"
+          COALESCE(SUM(CASE WHEN b.status != 'pay_at_door' AND b.payment_status != 'pending' AND (b.settlement_status IS NULL OR b.settlement_status != 'received_by_treasurer') AND b.treasurer_verified IS NOT TRUE THEN ${netExpr} ELSE 0 END), 0)::numeric AS "withOfficerRevenue"
         FROM bookings b
         JOIN events e ON e.id = b.event_id
         WHERE b.status != 'pending_payment' ${scopeFilter}

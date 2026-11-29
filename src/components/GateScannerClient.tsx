@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useRouter } from 'next/navigation'
 import jsQR from 'jsqr'
 import {
   Camera,
@@ -8,6 +9,7 @@ import {
   CheckCircle2,
   Loader2,
   Lock,
+  LogOut,
   QrCode,
   RefreshCw,
   Search,
@@ -25,7 +27,12 @@ import {
   type CachedEvent,
   type CachedSlot,
 } from '@/lib/offline-db'
-import { formatEventDayLabel, isScanAllowedForEventDate } from '@/lib/event-date'
+import {
+  formatScanClosesLabel,
+  formatScanOpensLabel,
+  getEventScanWindowState,
+  isScanAllowedForEventDate,
+} from '@/lib/event-date'
 import {
   parseTicketQR,
   verifyCompactQRTagOffline,
@@ -43,6 +50,7 @@ interface EventOption {
   code: string
   name: string
   date: string
+  endDate?: string | null
   venue: string
   isScanOpen?: boolean
 }
@@ -59,13 +67,16 @@ interface GateScannerClientProps {
   events: EventOption[]
   initialEventId: number | null
   canScan: boolean
+  isSuperAdmin?: boolean
 }
 
 export function GateScannerClient({
   events,
   initialEventId,
   canScan,
+  isSuperAdmin = false,
 }: GateScannerClientProps) {
+  const router = useRouter()
   const [selectedEventId, setSelectedEventId] = useState<number>(
     initialEventId || events[0]?.id || 0,
   )
@@ -73,17 +84,35 @@ export function GateScannerClient({
     () => events.find((e) => e.id === selectedEventId) || null,
     [events, selectedEventId],
   )
-  const isScanOpen = useMemo(
+  const [nowMs, setNowMs] = useState<number>(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 30_000)
+    return () => clearInterval(id)
+  }, [])
+
+  const [adminOverride, setAdminOverride] = useState(false)
+  const scanWindowState = useMemo(
     () =>
       selectedEvent
-        ? selectedEvent.isScanOpen !== false && isScanAllowedForEventDate(selectedEvent.date)
-        : false,
-    [selectedEvent],
+        ? getEventScanWindowState(selectedEvent.date, selectedEvent.endDate, new Date(nowMs))
+        : 'closed',
+    [selectedEvent, nowMs],
   )
-  const scanOpensLabel = useMemo(
-    () => (selectedEvent ? formatEventDayLabel(selectedEvent.date) : 'Event Day'),
-    [selectedEvent],
-  )
+  const isScanOpen = scanWindowState === 'open' || (isSuperAdmin && adminOverride)
+  const scanLockedMessage = useMemo(() => {
+    if (!selectedEvent) return 'Gate check-in is currently unavailable.'
+    if (scanWindowState === 'closed') {
+      return `Gate check-in closed at ${formatScanClosesLabel(selectedEvent.date, selectedEvent.endDate)}.`
+    }
+    return `Gate check-in opens ${formatScanOpensLabel(selectedEvent.date, selectedEvent.endDate, new Date(nowMs))}.`
+  }, [selectedEvent, scanWindowState, nowMs])
+  const scanLockedBadge = useMemo(() => {
+    if (!selectedEvent) return 'Locked'
+    if (scanWindowState === 'closed') {
+      return `Closed ${formatScanClosesLabel(selectedEvent.date, selectedEvent.endDate)}`
+    }
+    return `Opens ${formatScanOpensLabel(selectedEvent.date, selectedEvent.endDate, new Date(nowMs))}`
+  }, [selectedEvent, scanWindowState, nowMs])
   const isOnline = useSyncExternalStore(
     (onStoreChange) => {
       window.addEventListener('online', onStoreChange)
@@ -247,7 +276,7 @@ export function GateScannerClient({
       method: 'qr_scan' | 'manual_code',
     ) => {
       if (!isScanOpen) {
-        setStatusBanner(`Gate check-in opens on ${scanOpensLabel}.`)
+        setStatusBanner(scanLockedMessage)
         return
       }
       const [tickets, rawSlots] = await Promise.all([
@@ -313,13 +342,13 @@ export function GateScannerClient({
       setDoorRzpLink(null)
       setDoorRzpError(null)
     },
-    [isOnline, isScanOpen, scanOpensLabel],
+    [isOnline, isScanOpen, scanLockedMessage],
   )
 
   const handleQrDecoded = useCallback(
     async (raw: string) => {
       if (!isScanOpen) {
-        setStatusBanner(`Gate check-in opens on ${scanOpensLabel}.`)
+        setStatusBanner(scanLockedMessage)
         return
       }
       const decoded = parseTicketQR(raw)
@@ -386,7 +415,7 @@ export function GateScannerClient({
 
       await openBookingChecklist(booking, verification, 'qr_scan')
     },
-    [isScanOpen, openBookingChecklist, scanOpensLabel],
+    [isScanOpen, openBookingChecklist, scanLockedMessage],
   )
 
   const stopCamera = useCallback(() => {
@@ -605,7 +634,7 @@ export function GateScannerClient({
   async function handleConfirmCheckin() {
     if (!activeBooking || !canScan) return
     if (!isScanOpen) {
-      setStatusBanner(`Gate check-in opens on ${scanOpensLabel}.`)
+      setStatusBanner(scanLockedMessage)
       setActiveBooking(null)
       return
     }
@@ -704,7 +733,11 @@ export function GateScannerClient({
 
   function handleSelectEvent(nextId: number) {
     const nextEv = events.find((ev) => ev.id === nextId)
-    if (nextEv && (nextEv.isScanOpen === false || !isScanAllowedForEventDate(nextEv.date))) {
+    if (
+      nextEv &&
+      !isScanAllowedForEventDate(nextEv.date, nextEv.endDate) &&
+      !(isSuperAdmin && adminOverride)
+    ) {
       stopCamera()
       setLookupQuery('')
       setActiveBooking(null)
@@ -713,73 +746,8 @@ export function GateScannerClient({
   }
 
   return (
-    <div className="flex min-h-[calc(100dvh-5.5rem)] flex-col bg-neutral-950 text-white">
-      {/* Dark Gate Control Header */}
-      <div className="shrink-0 space-y-3 border-b border-neutral-800 px-4 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-bold ${isOnline
-                ? 'bg-emerald-500/20 text-emerald-300'
-                : 'bg-amber-500/20 text-amber-300'
-                }`}
-            >
-              {isOnline ? <Wifi className="h-4 w-4" /> : <WifiOff className="h-4 w-4" />}
-              {isOnline ? 'Online' : 'Offline Mode'}
-            </span>
-          </div>
-          <span className="text-xs font-semibold text-neutral-400">Device: {deviceId}</span>
-        </div>
+    <div className="flex min-h-[calc(100vh-4.5rem)] flex-col bg-neutral-950 text-white">
 
-        <EventSelectorBar
-          events={events}
-          value={selectedEventId}
-          onChange={handleSelectEvent}
-          label=""
-          tone="dark"
-        />
-
-        {/* Offline Roster Sync Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-800 bg-neutral-900 px-3.5 py-2.5">
-          <div className="min-w-0 flex-1 text-sm text-neutral-200">
-            {cachedEvent ? (
-              <div>
-                <span className="font-bold text-white">{cachedBookingCount} bookings</span> cached
-                {lastSyncedAt && (
-                  <span className="ml-1.5 text-neutral-400">
-                    ·{' '}
-                    {new Date(lastSyncedAt).toLocaleTimeString('en-IN', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                )}
-              </div>
-            ) : (
-              <span className="font-semibold text-amber-300">
-                No roster cached — tap Sync before arriving at venue
-              </span>
-            )}
-          </div>
-
-          <button
-            type="button"
-            disabled={syncing || !isOnline}
-            onClick={() => triggerUnifiedSync(true)}
-            className={`inline-flex min-h-12 shrink-0 items-center gap-2 rounded-xl px-4 text-sm font-extrabold transition disabled:opacity-45 ${pendingSyncCount > 0
-              ? 'bg-amber-400 text-neutral-950 hover:bg-amber-300'
-              : 'bg-white text-neutral-950 hover:bg-neutral-200'
-              }`}
-          >
-            <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
-            {syncing
-              ? 'Syncing…'
-              : pendingSyncCount > 0
-                ? `Sync (${pendingSyncCount})`
-                : 'Sync Roster'}
-          </button>
-        </div>
-      </div>
 
       {statusBanner && (
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-neutral-800 bg-neutral-900 px-4 py-3 text-sm font-semibold text-white">
@@ -851,12 +819,14 @@ export function GateScannerClient({
               <Lock className="h-6 w-6" />
             </div>
             <p className="mt-3 text-lg font-extrabold text-white">
-              Gate Check-In Opens on{' '}
-              {selectedEvent ? formatEventDayLabel(selectedEvent.date) : 'Event Day'}
+              {scanWindowState === 'closed'
+                ? 'Gate Check-In Closed'
+                : `Gate Check-In ${scanLockedBadge}`}
             </p>
             <p className="mt-1.5 max-w-sm text-sm text-neutral-300">
-              Scanning is locked until event day. You can still tap Sync Roster above to download
-              the guest list ahead of time.
+              {scanWindowState === 'closed'
+                ? `${scanLockedMessage} Pending offline check-ins captured during the event can still be synced above.`
+                : 'Scanning, lookup, and check-in unlock 2 hours before start and close 2 hours after end. You can still tap Sync Roster above to download the guest list ahead of time.'}
             </p>
           </div>
         ) : (
@@ -882,6 +852,136 @@ export function GateScannerClient({
         )}
       </div>
 
+      {/* Dark Gate Control Header */}
+      <div className="shrink-0 space-y-3 border-b border-neutral-800 px-4 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-bold ${isOnline
+                ? 'bg-emerald-500/20 text-emerald-300'
+                : 'bg-amber-500/20 text-amber-300'
+                }`}
+            >
+              {isOnline ? <Wifi className="h-4 w-4" /> : <WifiOff className="h-4 w-4" />}
+              {isOnline ? 'Online' : 'Offline Mode'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-neutral-400">Device: {deviceId}</span>
+            <button
+              type="button"
+              onClick={async () => {
+                stopCamera()
+                await fetch('/api/users/logout', { method: 'POST', credentials: 'include' })
+                router.push('/login')
+                router.refresh()
+              }}
+              aria-label="Sign out"
+              title="Sign out"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 text-xs font-bold text-neutral-200 transition hover:border-rose-500/50 hover:bg-rose-950/60 hover:text-rose-200"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Sign out</span>
+            </button>
+          </div>
+        </div>
+
+        <EventSelectorBar
+          events={events}
+          value={selectedEventId}
+          onChange={handleSelectEvent}
+          label=""
+          tone="dark"
+        />
+
+        {/* Offline Roster Sync Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-800 bg-neutral-900 px-3.5 py-2.5">
+          <div className="min-w-0 flex-1 text-sm text-neutral-200">
+            {cachedEvent ? (
+              <div>
+                <span className="font-bold text-white">{cachedBookingCount} bookings</span> cached
+                {lastSyncedAt && (
+                  <span className="ml-1.5 text-neutral-400">
+                    ·{' '}
+                    {new Date(lastSyncedAt).toLocaleTimeString('en-IN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <span className="font-semibold text-amber-300">
+                No roster cached — tap Sync before arriving at venue
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={syncing || !isOnline}
+            onClick={() => triggerUnifiedSync(true)}
+            className={`inline-flex shrink-0 items-center gap-2 rounded-full p-2 text-sm font-extrabold transition disabled:opacity-45 ${pendingSyncCount > 0
+              ? 'bg-amber-400 text-neutral-950 hover:bg-amber-300'
+              : 'bg-white text-neutral-950 hover:bg-neutral-200'
+              }`}
+          >
+            <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
+            {/* {syncing
+              ? 'Syncing…'
+              : pendingSyncCount > 0
+                ? `Sync (${pendingSyncCount})`
+                : 'Sync Roster'} */}
+          </button>
+        </div>
+
+        {/* Super Admin Gate Lock Override Toggle */}
+        {isSuperAdmin && (scanWindowState !== 'open' || adminOverride) && (
+          <div
+            className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 ${adminOverride
+              ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
+              : 'border-neutral-800 bg-neutral-900 text-neutral-200'
+              }`}
+          >
+            <div className="flex min-w-0 items-center gap-2 text-xs font-bold sm:text-sm">
+              <ShieldCheck
+                className={`h-4 w-4 shrink-0 ${adminOverride ? 'text-amber-300' : 'text-neutral-400'}`}
+              />
+              <span className="truncate">
+                {adminOverride
+                  ? 'Gate Unlocked'
+                  : 'Override Gate Lock'}
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={adminOverride}
+              aria-label="Override gate lock"
+              onClick={() => {
+                setAdminOverride((prev) => {
+                  const next = !prev
+                  if (!next && scanWindowState !== 'open') {
+                    stopCamera()
+                    setLookupQuery('')
+                    setLookupFocused(false)
+                    setActiveBooking(null)
+                  }
+                  return next
+                })
+              }}
+              className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${adminOverride ? 'bg-amber-400' : 'bg-neutral-700'
+                }`}
+            >
+              <span
+                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition-transform ${adminOverride ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+              />
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Offline Manual Lookup */}
       <div
         className={`border-t border-neutral-800 bg-neutral-950 px-4 py-4 ${isManualLookupActive ? 'flex min-h-0 flex-1 flex-col' : 'shrink-0'
@@ -892,7 +992,7 @@ export function GateScannerClient({
           {!isScanOpen ? (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-neutral-800 px-3 py-1 text-xs font-bold text-neutral-200">
               <Lock className="h-3.5 w-3.5" />
-              Opens {scanOpensLabel}
+              {scanLockedBadge}
             </span>
           ) : isManualLookupActive ? (
             <button
@@ -941,7 +1041,7 @@ export function GateScannerClient({
             placeholder={
               isScanOpen
                 ? 'Type booking code, phone, or guest name…'
-                : `Manual check-in opens on ${scanOpensLabel}…`
+                : scanLockedMessage
             }
             className="min-h-12 w-full rounded-xl border border-neutral-700 bg-neutral-900 py-2.5 pl-11 pr-11 text-base text-white placeholder:text-neutral-400 transition focus:border-white focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
           />

@@ -3,7 +3,7 @@ import { getPayload } from 'payload'
 import { sql } from '@payloadcms/db-postgres/drizzle'
 import ExcelJS from 'exceljs'
 import config from '@payload-config'
-import { getRequestUser } from '@/lib/auth'
+import { getRequestUser, userHasRole } from '@/lib/auth'
 import { getFinancialYearForDate, parseFinancialYearCode } from '@/lib/financial-year'
 import type { Event, User } from '@/payload-types'
 
@@ -11,6 +11,12 @@ export async function GET(request: Request) {
   try {
     const user = await getRequestUser(request)
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!userHasRole(user, ['treasurer', 'super_admin'])) {
+      return NextResponse.json(
+        { error: 'Forbidden: Only Treasurer or Super Admin can export financial records.' },
+        { status: 403 },
+      )
+    }
 
     const { searchParams } = new URL(request.url)
     const eventIdParam = searchParams.get('eventId')
@@ -192,9 +198,7 @@ export async function GET(request: Request) {
           ? 'Pending at Door'
           : b.settlementStatus === 'received_by_treasurer' || b.treasurerVerified
             ? 'Received by Treasurer'
-            : b.settlementStatus === 'transferred_to_treasurer'
-              ? 'Transferred (Awaiting Receipt)'
-              : 'With Officer'
+            : 'With Officer'
       const paidAmt =
         typeof b.paidAmount === 'number'
           ? b.paidAmount

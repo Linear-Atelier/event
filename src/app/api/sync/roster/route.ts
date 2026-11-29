@@ -1,13 +1,16 @@
 import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 import config from '@payload-config'
-import { getRequestUser } from '@/lib/auth'
+import { getRequestUser, userHasRole } from '@/lib/auth'
 import type { User } from '@/payload-types'
 
 export async function GET(request: Request) {
   try {
     const user = await getRequestUser(request)
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!userHasRole(user, ['gate_staff', 'super_admin'])) {
+      return NextResponse.json({ error: 'Forbidden: Gate Staff role required' }, { status: 403 })
+    }
 
     const { searchParams } = new URL(request.url)
     const eventId = Number(searchParams.get('eventId'))

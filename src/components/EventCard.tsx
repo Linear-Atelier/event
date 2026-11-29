@@ -2,13 +2,21 @@ import React from 'react'
 import Link from 'next/link'
 import { Calendar, Lock, MapPin, QrCode, Sparkles, Ticket } from 'lucide-react'
 import { getEventColorTheme } from '@/lib/event-colors'
-import { formatDaysUntilEvent, formatEventDayLabel } from '@/lib/event-date'
+import {
+  formatBookingClosesLabel,
+  formatScanClosesLabel,
+  formatScanLockedButtonLabel,
+  formatScanOpensLabel,
+  getEventScanWindowState,
+  isBookingOpenForEvent,
+} from '@/lib/event-date'
 
 export interface EventListItem {
   id: number
   code: string
   name: string
   date: string
+  endDate?: string | null
   venue: string
   color?: string | null
   icon?: string | null
@@ -27,7 +35,15 @@ function iconifyFallbackUrl(iconId?: string | null): string | null {
   return `https://api.iconify.design/${encodeURIComponent(prefix)}/${encodeURIComponent(name)}.svg`
 }
 
-export function EventCard({ event: ev }: { event: EventListItem }) {
+export function EventCard({
+  event: ev,
+  canBook = false,
+  canScan = false,
+}: {
+  event: EventListItem
+  canBook?: boolean
+  canScan?: boolean
+}) {
   const theme = getEventColorTheme(ev.color)
   const fallbackUrl = iconifyFallbackUrl(ev.icon)
 
@@ -108,35 +124,56 @@ export function EventCard({ event: ev }: { event: EventListItem }) {
           >
             Dashboard
           </Link>
-          <Link
-            href={`/desk?eventId=${ev.id}`}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-full bg-white px-4 py-4 font-bold shadow-xs ring-1 ring-neutral-200/80 transition hover:bg-neutral-50 ${theme.accentText}`}
-            title="New Booking"
-          >
-            <Ticket className="h-3.5 w-3.5" />
-            Book
-          </Link>
-          {ev.isScanOpen === false ? (
-            <button
-              type="button"
-              disabled
-              className="flex flex-1 cursor-not-allowed items-center justify-center gap-1.5 rounded-full bg-neutral-100 px-4 py-4 font-bold text-neutral-400 ring-1 ring-neutral-200/80"
-              title={`Gate scan opens on ${formatEventDayLabel(ev.date)}`}
-            >
-              <Lock className="h-3.5 w-3.5" />
-              {formatDaysUntilEvent(ev.date)}
-            </button>
-          ) : (
-            <Link
-              href={`/scan?eventId=${ev.id}`}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-4 text-white font-bold shadow-xs transition`}
-              title="Gate QR Scanner"
-              style={{ backgroundColor: theme.hex }}
-            >
-              <QrCode className="h-3.5 w-3.5" />
-              Scan
-            </Link>
-          )}
+          {canBook &&
+            (isBookingOpenForEvent(ev.date, ev.endDate) ? (
+              <Link
+                href={`/desk?eventId=${ev.id}`}
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-full bg-white px-4 py-4 font-bold shadow-xs ring-1 ring-neutral-200/80 transition hover:bg-neutral-50 ${theme.accentText}`}
+                title="New Booking"
+              >
+                <Ticket className="h-3.5 w-3.5" />
+                Book
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="flex flex-1 cursor-not-allowed items-center justify-center gap-1.5 rounded-full bg-neutral-100 px-4 py-4 font-bold text-neutral-400 ring-1 ring-neutral-200/80"
+                title={`Bookings closed at ${formatBookingClosesLabel(ev.date, ev.endDate)}`}
+              >
+                <Lock className="h-3.5 w-3.5" />
+                Closed
+              </button>
+            ))}
+          {canScan &&
+            (ev.isScanOpen === false ? (() => {
+              const winState = getEventScanWindowState(ev.date, ev.endDate)
+              const lockTitle =
+                winState === 'closed'
+                  ? `Gate scan closed at ${formatScanClosesLabel(ev.date, ev.endDate)}`
+                  : `Gate scan opens ${formatScanOpensLabel(ev.date, ev.endDate)}`
+              return (
+                <button
+                  type="button"
+                  disabled
+                  className="whitespace-nowrap flex flex-1 cursor-not-allowed items-center justify-center gap-1.5 rounded-full bg-neutral-100 px-4 py-4 font-bold text-neutral-400 ring-1 ring-neutral-200/80"
+                  title={lockTitle}
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  {formatScanLockedButtonLabel(ev.date, ev.endDate)}
+                </button>
+              )
+            })() : (
+              <Link
+                href={`/scan?eventId=${ev.id}`}
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-4 text-white font-bold shadow-xs transition`}
+                title="Gate QR Scanner"
+                style={{ backgroundColor: theme.hex }}
+              >
+                <QrCode className="h-3.5 w-3.5" />
+                Scan
+              </Link>
+            ))}
         </div>
       </div>
     </div>

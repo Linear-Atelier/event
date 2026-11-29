@@ -3,7 +3,14 @@ import { notFound, redirect } from 'next/navigation'
 import { getPayload } from 'payload'
 import { sql } from '@payloadcms/db-postgres/drizzle'
 import config from '@payload-config'
-import { getServerUser, userHasRole } from '@/lib/auth'
+import {
+  canBookTickets,
+  canCheckIn,
+  canViewEvents,
+  canViewFinance,
+  getDefaultRouteForUser,
+} from '@/access/roles'
+import { getServerUser } from '@/lib/auth'
 import { isScanAllowedForEventDate } from '@/lib/event-date'
 import { expandEventTables } from '@/lib/event-tables'
 import {
@@ -23,6 +30,7 @@ export default async function EventDetailPage(props: {
 }) {
   const user = await getServerUser()
   if (!user) redirect('/login')
+  if (!canViewEvents(user)) redirect(getDefaultRouteForUser(user))
 
   const { id } = await props.params
   const eventId = Number(id)
@@ -297,7 +305,10 @@ export default async function EventDetailPage(props: {
     }
   })
 
-  const canManage = userHasRole(user, ['booking_officer', 'super_admin'])
+  const canManage = canBookTickets(user)
+  const canBook = canBookTickets(user)
+  const canScan = canCheckIn(user)
+  const canViewAccounts = canViewFinance(user)
 
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 lg:max-w-5xl pb-24">
@@ -307,10 +318,11 @@ export default async function EventDetailPage(props: {
           code: event.code,
           name: event.name,
           date: event.date,
+          endDate: event.endDate || null,
           venue: event.venue,
           color: event.color || 'sky',
           publicKey: event.publicKey,
-          isScanOpen: isScanAllowedForEventDate(event.date),
+          isScanOpen: isScanAllowedForEventDate(event.date, event.endDate),
         }}
         bookings={bookingRows}
         tables={tableCards}
@@ -320,6 +332,9 @@ export default async function EventDetailPage(props: {
         totalSlots={activeTotalSlots}
         checkedInSlots={activeCheckedInSlots}
         canManage={canManage}
+        canBook={canBook}
+        canScan={canScan}
+        canViewAccounts={canViewAccounts}
       />
     </main>
   )

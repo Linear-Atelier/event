@@ -1,12 +1,18 @@
 import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 import config from '@payload-config'
-import { getRequestUser } from '@/lib/auth'
+import { getRequestUser, userHasRole } from '@/lib/auth'
 
 export async function GET(request: Request) {
   try {
     const user = await getRequestUser(request)
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!userHasRole(user, ['booking_officer', 'super_admin'])) {
+      return NextResponse.json(
+        { error: 'Forbidden: Booking Officer or Super Admin role required' },
+        { status: 403 },
+      )
+    }
 
     const { searchParams } = new URL(request.url)
     const q = (searchParams.get('q') || '').trim()
