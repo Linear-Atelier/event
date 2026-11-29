@@ -68,6 +68,7 @@ interface GateScannerClientProps {
   initialEventId: number | null
   canScan: boolean
   isSuperAdmin?: boolean
+  hasBottomNav?: boolean
 }
 
 export function GateScannerClient({
@@ -75,6 +76,7 @@ export function GateScannerClient({
   initialEventId,
   canScan,
   isSuperAdmin = false,
+  hasBottomNav = false,
 }: GateScannerClientProps) {
   const router = useRouter()
   const [selectedEventId, setSelectedEventId] = useState<number>(
@@ -746,7 +748,10 @@ export function GateScannerClient({
   }
 
   return (
-    <div className="flex min-h-[calc(100vh-4.5rem)] flex-col bg-neutral-950 text-white">
+    <div
+      className={`flex flex-col bg-neutral-950 text-white min-h-screen ${hasBottomNav && 'pb-20'
+        }`}
+    >
 
 
       {statusBanner && (

@@ -2,7 +2,15 @@ import React from 'react'
 import { redirect } from 'next/navigation'
 import { getPayload } from 'payload'
 import config from '@payload-config'
-import { canAccessAdmin, canCheckIn, getDefaultRouteForUser } from '@/access/roles'
+import {
+  canAccessAdmin,
+  canBookTickets,
+  canCheckIn,
+  canViewEvents,
+  canViewFinance,
+  canViewHome,
+  getDefaultRouteForUser,
+} from '@/access/roles'
 import { getServerUser } from '@/lib/auth'
 import { isEventPast, isScanAllowedForEventDate } from '@/lib/event-date'
 import { GateScannerClient } from '@/components/GateScannerClient'
@@ -37,9 +45,14 @@ export default async function GateScanPage(props: {
   const initialEventId = sp.eventId ? Number(sp.eventId) : nextUpcomingEvent?.id || null
   const canScan = true
   const isSuperAdmin = canAccessAdmin(user)
+  const hasBottomNav =
+    canViewHome(user) ||
+    canViewEvents(user) ||
+    canBookTickets(user) ||
+    canViewFinance(user)
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] w-full bg-neutral-950 text-white">
+    <div className="min-h-screen w-full bg-neutral-950 text-white">
       <main className="mx-auto w-full max-w-2xl">
         <GateScannerClient
           events={eventsRes.docs.map((e) => ({
@@ -54,6 +67,7 @@ export default async function GateScanPage(props: {
           initialEventId={initialEventId}
           canScan={canScan}
           isSuperAdmin={isSuperAdmin}
+          hasBottomNav={hasBottomNav}
         />
       </main>
     </div>

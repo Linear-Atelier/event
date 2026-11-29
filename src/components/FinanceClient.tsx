@@ -21,7 +21,6 @@ import {
   SelectInput,
   StatGrid,
   StatusBadge,
-  buttonClasses,
 } from '@/components/ui/primitives'
 
 export type SettlementStatus = 'with_officer' | 'received_by_treasurer'
@@ -114,6 +113,7 @@ export function FinanceClient({
   )
   const [bookings, setBookings] = useState<FinanceBooking[]>(initialBookings)
   const [submittingOfficer, setSubmittingOfficer] = useState<string | null>(null)
+  const [exporting, setExporting] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
 
   const eventFyById = useMemo(
@@ -414,8 +414,67 @@ export function FinanceClient({
     ? `/api/finance/export?fy=${encodeURIComponent(selectedFy)}`
     : `/api/finance/export?eventId=${encodeURIComponent(selectedEventValue)}`
 
+  async function handleExportExcel() {
+    if (exporting) return
+    setExporting(true)
+    setMessage(null)
+    try {
+      const res = await fetch(exportHref, { credentials: 'include' })
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        setMessage(data?.error || 'Failed to export Excel file.')
+        return
+      }
+      const blob = await res.blob()
+      const disposition = res.headers.get('Content-Disposition') || ''
+      const match = disposition.match(/filename="?([^"]+)"?/i)
+      const fallbackName = `aiaia-finance-${isEventScope ? `event-${selectedEventValue}` : selectedFy}.xlsx`
+      const fileName = match?.[1] || fallbackName
+
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = fileName
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch {
+      setMessage('Network error while exporting Excel file.')
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const selectedEventObj = useMemo(
+    () => (isEventScope ? events.find((e) => String(e.id) === selectedEventValue) || null : null),
+    [events, isEventScope, selectedEventValue],
+  )
+
   return (
     <div className="space-y-5">
+      {/* Print-Only Report Header */}
+      <div className="hidden border-b border-neutral-300 pb-3 print:block">
+        <div className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+          AIAIA Cochin Branch · Financial Summary
+        </div>
+        <h1 className="mt-0.5 text-xl font-extrabold tracking-tight text-neutral-950">
+          {selectedEventObj
+            ? `${selectedEventObj.code} — ${selectedEventObj.name}`
+            : `${selectedFy} · All Events`}
+        </h1>
+        <div className="mt-0.5 text-xs font-medium text-neutral-600">
+          {selectedEventObj ? `${selectedFy} · ` : 'Financial Year Records · '}
+          Printed{' '}
+          {new Date().toLocaleDateString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+          })}
+        </div>
+      </div>
+
       {/* Financial Year Tabs (Previous / Current / Next) + Event Selector */}
       <div className="no-print space-y-3">
         <SegmentedTabs
@@ -450,13 +509,15 @@ export function FinanceClient({
 
       {canExport && (
         <div className="no-print flex gap-3">
-          <a
-            href={exportHref}
-            className={buttonClasses({ variant: 'success', size: 'md' })}
+          <Button
+            type="button"
+            variant="success"
+            loading={exporting}
+            onClick={handleExportExcel}
           >
-            <Download className="h-4 w-4" />
-            Export Excel
-          </a>
+            {!exporting && <Download className="h-4 w-4" />}
+            {exporting ? 'Exporting…' : 'Export Excel'}
+          </Button>
           <Button
             type="button"
             variant="secondary"
@@ -517,7 +578,7 @@ export function FinanceClient({
               <h2 className="text-base font-extrabold text-neutral-950">
                 {selectedFyCode} Events Summary
               </h2>
-              <span className="text-xs font-semibold text-neutral-600">
+              <span className="no-print text-xs font-semibold text-neutral-600">
                 Tap an event to reconcile
               </span>
             </div>
@@ -544,29 +605,39 @@ export function FinanceClient({
                           {row.event.code} — {row.event.name}
                         </span>
                         {row.status === 'upcoming' ? (
-                          <StatusBadge tone="sky">Upcoming</StatusBadge>
+                          <StatusBadge tone="sky" className='no-print'>Upcoming</StatusBadge>
                         ) : row.status === 'no_sales' ? (
-                          <StatusBadge tone="neutral">No Sales</StatusBadge>
+                          <StatusBadge tone="neutral" className='no-print'>No Sales</StatusBadge>
                         ) : row.status === 'balanced' ? (
-                          <StatusBadge tone="emerald">Balanced</StatusBadge>
+                          <StatusBadge tone="emerald" className='no-print'>Balanced</StatusBadge>
                         ) : (
-                          <StatusBadge tone="amber">Pending</StatusBadge>
+                          <StatusBadge tone="amber" className='no-print'>Pending</StatusBadge>
                         )}
                       </div>
-                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs font-semibold text-neutral-600 tabular-nums">
-                        <span>{row.bookingCount} paid</span>
-                        <span>Net: ₹{row.netRevenue.toLocaleString('en-IN')}</span>
-                        <span className="text-emerald-700">
-                          Received: ₹{row.received.toLocaleString('en-IN')}
-                        </span>
-                        {row.toTransfer > 0 && (
-                          <span className="text-amber-700">
-                            To Transfer: ₹{row.toTransfer.toLocaleString('en-IN')}
-                          </span>
-                        )}
+                      <div className="mt-0.5 text-xs font-medium text-neutral-600 tabular-nums">
+                        {row.bookingCount} paid {row.bookingCount === 1 ? 'booking' : 'bookings'}
                       </div>
                     </div>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-neutral-400" />
+
+                    <div className="flex shrink-0 items-center gap-2.5 text-right tabular-nums">
+                      <div>
+                        <div className="text-base font-extrabold text-neutral-950">
+                          ₹{row.netRevenue.toLocaleString('en-IN')}
+                        </div>
+                        <div className="text-xs font-bold">
+                          <span className="text-emerald-700">
+                            ₹{row.received.toLocaleString('en-IN')} received
+                          </span>
+                          {row.toTransfer > 0 && (
+                            <span className="text-amber-700">
+                              {' '}
+                              · ₹{row.toTransfer.toLocaleString('en-IN')} pending
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <ChevronRight className="no-print h-4 w-4 shrink-0 text-neutral-400" />
+                    </div>
                   </button>
                 ))}
               </div>
