@@ -7,9 +7,9 @@ export async function GET(request: Request) {
   try {
     const user = await getRequestUser(request)
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (!userHasRole(user, ['booking_officer', 'super_admin'])) {
+    if (!userHasRole(user, ['booking_officer', 'member_manager', 'super_admin'])) {
       return NextResponse.json(
-        { error: 'Forbidden: Booking Officer or Super Admin role required' },
+        { error: 'Forbidden: Booking Officer, Member Manager, or Super Admin role required' },
         { status: 403 },
       )
     }
@@ -28,11 +28,13 @@ export async function GET(request: Request) {
               { fullName: { contains: q } },
               { phone: { contains: q } },
               { memberCode: { contains: q } },
+              { refNo: { contains: q } },
             ],
           }
         : undefined,
       limit: 20,
       sort: 'fullName',
+      depth: 0,
     })
 
     return NextResponse.json({ members: res.docs })

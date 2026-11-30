@@ -32,7 +32,7 @@ export async function POST(request: Request) {
           <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 24px;">
             <h2 style="margin: 0 0 8px;">Plunk Email Connected</h2>
             <p style="margin: 0; color: #475569;">This is a test email sent via Payload's Plunk Email Adapter.</p>
-            <p style="margin: 16px 0 0; font-size: 12px; color: #94a3b8;">Linear Atelier · Ticketing Partner</p>
+            <p style="margin: 16px 0 0; font-size: 12px; color: #94a3b8;">Linear Atelier · Digital Partner</p>
           </div>
         `,
       })

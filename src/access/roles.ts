@@ -5,6 +5,7 @@ export type UserRole =
   | 'treasurer'
   | 'booking_officer'
   | 'gate_staff'
+  | 'member_manager'
   | 'committee_member'
 
 export const USER_ROLE_OPTIONS: { label: string; value: UserRole }[] = [
@@ -12,6 +13,7 @@ export const USER_ROLE_OPTIONS: { label: string; value: UserRole }[] = [
   { label: 'Treasurer', value: 'treasurer' },
   { label: 'Booking Officer', value: 'booking_officer' },
   { label: 'Gate Staff', value: 'gate_staff' },
+  { label: 'Member Manager', value: 'member_manager' },
   { label: 'Committee Member', value: 'committee_member' },
 ]
 
@@ -57,6 +59,14 @@ export function canManageFinance(user: unknown): boolean {
   return hasAnyRole(user, ['super_admin', 'treasurer'])
 }
 
+export function canManageMembers(user: unknown): boolean {
+  return hasAnyRole(user, ['super_admin', 'member_manager'])
+}
+
+export function canViewMembers(user: unknown): boolean {
+  return hasAnyRole(user, ['super_admin', 'member_manager', 'committee_member', 'treasurer'])
+}
+
 export function canViewEvents(user: unknown): boolean {
   return hasAnyRole(user, ['super_admin', 'committee_member', 'treasurer', 'booking_officer'])
 }
@@ -68,6 +78,7 @@ export function canViewHome(user: unknown): boolean {
 export function getDefaultRouteForUser(user: unknown): string {
   if (hasAnyRole(user, ['super_admin', 'committee_member'])) return '/'
   if (hasAnyRole(user, ['treasurer'])) return '/finance'
+  if (hasAnyRole(user, ['member_manager'])) return '/members'
   if (hasAnyRole(user, ['booking_officer'])) return '/desk'
   if (hasAnyRole(user, ['gate_staff'])) return '/scan'
   return '/login'
@@ -91,6 +102,9 @@ export const isBookingOrTreasurerOrAdmin: Access = ({ req }) =>
 
 export const isTreasurerOrAdmin: Access = ({ req }) =>
   hasAnyRole(req.user, ['treasurer', 'super_admin'])
+
+export const isMemberManagerOrAdmin: Access = ({ req }) =>
+  hasAnyRole(req.user, ['member_manager', 'super_admin'])
 
 export const isGateOrAdmin: Access = ({ req }) =>
   hasAnyRole(req.user, ['gate_staff', 'super_admin'])

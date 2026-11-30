@@ -40,7 +40,7 @@ export default async function BookingDeskPage(props: {
   const canCreate = true
 
   return (
-    <main className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 lg:max-w-5xl pb-24">
+    <main className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 lg:max-w-5xl pb-20">
       <BookingDeskClient
         events={eventsRes.docs.map((e) => ({
           id: e.id,

@@ -1063,7 +1063,7 @@ export function GateScannerClient({
         </div>
 
         {visibleLookupResults.length > 0 && (
-          <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto  pb-24">
+          <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto  pb-20">
             {visibleLookupResults.map((b) => (
               <button
                 key={b.id}

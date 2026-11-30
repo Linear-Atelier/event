@@ -189,9 +189,9 @@ function buildGlassPassCardSvg(params: {
   const ticketsSectionH =
     ticketItems.length > 0
       ? 34 +
-        ticketItems.length * rowHeight +
-        Math.max(0, ticketItems.length - 1) * rowGap +
-        (extraCount > 0 ? 26 : 0)
+      ticketItems.length * rowHeight +
+      Math.max(0, ticketItems.length - 1) * rowGap +
+      (extraCount > 0 ? 26 : 0)
       : 0
   const insetH = hasInsetCard ? 104 + ticketsSectionH + (ticketItems.length > 0 ? 18 : 0) : 0
 
@@ -251,23 +251,21 @@ function buildGlassPassCardSvg(params: {
       <rect x="${insetX}" y="${insetY}" width="${insetW}" height="${insetH}" rx="28" fill="#ffffff" />
       <text x="${insetX + 26}" y="${insetY + 34}" fill="#a3a3a3" font-family="Nunito Sans, Segoe UI, Arial, sans-serif" font-size="15" font-weight="600">Tables</text>
       <text x="${insetX + 26}" y="${insetY + 62}" fill="#171717" font-family="Nunito Sans, Segoe UI, Arial, sans-serif" font-size="22" font-weight="800">${escapeXml(tablesText)}</text>
-      ${
-        amountText
-          ? `
+      ${amountText
+        ? `
         <text x="${insetX + insetW - 26}" y="${insetY + 34}" text-anchor="end" fill="#a3a3a3" font-family="Nunito Sans, Segoe UI, Arial, sans-serif" font-size="15" font-weight="600">Total</text>
         <text x="${insetX + insetW - 26}" y="${insetY + 64}" text-anchor="end" fill="#047857" font-family="Nunito Sans, Segoe UI, Arial, sans-serif" font-size="24" font-weight="800">${escapeXml(amountText)}</text>
       `
-          : ''
+        : ''
       }
-      ${
-        ticketItems.length > 0
-          ? `
+      ${ticketItems.length > 0
+        ? `
         <line x1="${insetX + 24}" y1="${insetY + 84}" x2="${insetX + insetW - 24}" y2="${insetY + 84}" stroke="#e5e5e5" stroke-width="2" stroke-dasharray="6,6" />
         <text x="${insetX + 24}" y="${ticketRowsStartY + 10}" fill="#a3a3a3" font-family="Nunito Sans, Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="1">TICKET IDS</text>
         ${ticketRowsSvg}
         ${extraSvg}
       `
-          : ''
+        : ''
       }
     `
   }
@@ -293,7 +291,7 @@ function buildGlassPassCardSvg(params: {
     ${qrElements}
     ${insetCardSvg}
 
-    <text x="${width / 2}" y="${footerY}" text-anchor="middle" fill="rgba(255,255,255,0.45)" font-family="Nunito Sans, Segoe UI, Arial, sans-serif" font-size="15" font-weight="600">Linear Atelier · Ticketing Partner</text>
+    <text x="${width / 2}" y="${footerY}" text-anchor="middle" fill="rgba(255,255,255,0.45)" font-family="Nunito Sans, Segoe UI, Arial, sans-serif" font-size="15" font-weight="600">Linear Atelier · Digital Partner</text>
   </svg>`
 }
 
@@ -314,15 +312,15 @@ export async function generateStyledQrPng(params: {
       : params.style === 'square'
         ? buildSquareBlackRoundQrSvg(params.qrContent)
         : buildGlassPassCardSvg({
-            qrContent: params.qrContent,
-            eventName: params.eventName,
-            bookingCode: params.bookingCode,
-            holderName: params.holderName,
-            totalPax: params.totalPax,
-            totalAmount: params.totalAmount,
-            tablesSummary: params.tablesSummary,
-            tickets: params.tickets,
-          })
+          qrContent: params.qrContent,
+          eventName: params.eventName,
+          bookingCode: params.bookingCode,
+          holderName: params.holderName,
+          totalPax: params.totalPax,
+          totalAmount: params.totalAmount,
+          tablesSummary: params.tablesSummary,
+          tickets: params.tickets,
+        })
 
   const sharp = await getSharp()
   return sharp(Buffer.from(svg)).png().toBuffer()

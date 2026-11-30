@@ -66,7 +66,7 @@ export async function POST(request: Request) {
 
         <div style="border-top: 1px dashed #e2e8f0; margin: 22px 0 14px;"></div>
         <p style="font-size: 11px; color: #94a3b8; text-align: center; margin: 0;">
-          Linear Atelier · Ticketing Partner
+          Linear Atelier · Digital Partner
         </p>
       </div>
     `

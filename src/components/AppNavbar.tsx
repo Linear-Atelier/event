@@ -12,6 +12,7 @@ import {
   QrCode,
   ShieldCheck,
   Ticket,
+  Users,
   Wallet,
 } from 'lucide-react'
 import {
@@ -21,6 +22,7 @@ import {
   canViewEvents,
   canViewFinance,
   canViewHome,
+  canViewMembers,
   getDefaultRouteForUser,
   type UserRole,
 } from '@/access/roles'
@@ -65,16 +67,23 @@ export function AppNavbar({ user }: AppNavbarProps) {
 
   const roles = user.roles || []
   const isSuperAdmin = canAccessAdmin(user)
+  const allowMembers = canViewMembers(user)
   const isScanRoute = pathname === '/scan' || pathname.startsWith('/scan/')
   const homeHref = getDefaultRouteForUser(user)
 
-  const bottomNavItems = [
+  const allNavItems = [
     ...(canViewHome(user) ? [{ href: '/', label: 'Home', icon: Home }] : []),
     ...(canViewEvents(user) ? [{ href: '/events', label: 'Events', icon: Calendar }] : []),
     ...(canBookTickets(user) ? [{ href: '/desk', label: 'Booking', icon: Ticket }] : []),
     ...(canCheckIn(user) ? [{ href: '/scan', label: 'Gate', icon: QrCode }] : []),
     ...(canViewFinance(user) ? [{ href: '/finance', label: 'Finance', icon: Wallet }] : []),
+    ...(allowMembers ? [{ href: '/members', label: 'Members', icon: Users }] : []),
   ]
+  // Keep mobile bottom nav at max 5 items; if user has all 6 (super_admin), Members is accessible via Home & Profile menu
+  const bottomNavItems =
+    allNavItems.length > 5
+      ? allNavItems.filter((item) => item.href !== '/members')
+      : allNavItems
 
   const navColsClass =
     bottomNavItems.length === 2
@@ -123,7 +132,7 @@ export function AppNavbar({ user }: AppNavbarProps) {
                   AIAIA Cochin
                 </div>
                 <div className="text-xs font-medium text-neutral-600">
-                  Linear Atelier · Ticketing Partner
+                  Linear Atelier · Digital Partner
                 </div>
               </div>
             </Link>
@@ -172,6 +181,18 @@ export function AppNavbar({ user }: AppNavbarProps) {
 
                   <div className="my-1 border-t border-neutral-200" />
 
+                  {allowMembers && (
+                    <Link
+                      href="/members"
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                      className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-sm font-bold text-neutral-900 transition hover:bg-neutral-100"
+                    >
+                      <Users className="h-4 w-4 shrink-0 text-neutral-700" />
+                      <span>Members</span>
+                    </Link>
+                  )}
+
                   {isSuperAdmin && (
                     <Link
                       href="/admin"
@@ -210,41 +231,41 @@ export function AppNavbar({ user }: AppNavbarProps) {
             }`}
         >
           <div className={`mx-auto grid max-w-xl ${navColsClass} px-1.5 py-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]`}>
-          {bottomNavItems.map((item) => {
-            const Icon = item.icon
-            const active =
-              item.href === '/'
-                ? pathname === '/'
-                : pathname === item.href || pathname.startsWith(`${item.href}/`)
+            {bottomNavItems.map((item) => {
+              const Icon = item.icon
+              const active =
+                item.href === '/'
+                  ? pathname === '/'
+                  : pathname === item.href || pathname.startsWith(`${item.href}/`)
 
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? 'page' : undefined}
-                className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 text-xs font-bold transition ${isScanRoute
-                  ? active
-                    ? 'text-white'
-                    : 'text-neutral-400 hover:text-neutral-200'
-                  : active
-                    ? 'text-neutral-950'
-                    : 'text-neutral-600 hover:text-neutral-950'
-                  }`}
-              >
-                <span
-                  className={`flex h-8 w-12 items-center justify-center rounded-full transition ${active
-                    ? isScanRoute
-                      ? 'bg-white text-neutral-950'
-                      : 'bg-neutral-900 text-white'
-                    : 'bg-transparent'
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 text-xs font-bold transition ${isScanRoute
+                    ? active
+                      ? 'text-white'
+                      : 'text-neutral-400 hover:text-neutral-200'
+                    : active
+                      ? 'text-neutral-950'
+                      : 'text-neutral-600 hover:text-neutral-950'
                     }`}
                 >
-                  <Icon className="h-5 w-5" />
-                </span>
-                <span className="leading-none">{item.label}</span>
-              </Link>
-            )
-          })}
+                  <span
+                    className={`flex h-8 w-12 items-center justify-center rounded-full transition ${active
+                      ? isScanRoute
+                        ? 'bg-white text-neutral-950'
+                        : 'bg-neutral-900 text-white'
+                      : 'bg-transparent'
+                      }`}
+                  >
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  <span className="leading-none">{item.label}</span>
+                </Link>
+              )
+            })}
           </div>
         </nav>
       )}

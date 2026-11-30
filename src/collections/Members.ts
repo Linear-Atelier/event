@@ -1,26 +1,129 @@
 import type { CollectionConfig } from 'payload'
-import { isAuthenticated, isBookingOfficerOrAdmin, isSuperAdmin } from '../access/roles'
+import { isAuthenticated, isMemberManagerOrAdmin, isSuperAdmin } from '../access/roles'
+import { recomputeMemberSubsStatus } from '../lib/member-subscriptions'
 
 export const Members: CollectionConfig = {
   slug: 'members',
   admin: {
     useAsTitle: 'fullName',
-    defaultColumns: ['memberCode', 'fullName', 'phone', 'subsStatus', 'subsPaidUntil'],
+    defaultColumns: [
+      'memberCode',
+      'title',
+      'fullName',
+      'subscriptionAmount',
+      'handler',
+      'subsStatus',
+      'refNo',
+    ],
   },
   access: {
     read: isAuthenticated,
-    create: isBookingOfficerOrAdmin,
-    update: isBookingOfficerOrAdmin,
+    create: isMemberManagerOrAdmin,
+    update: isMemberManagerOrAdmin,
     delete: isSuperAdmin,
   },
   versions: false,
+  hooks: {
+    beforeValidate: [
+      ({ data }) => {
+        if (!data) return data
+        const first = typeof data.firstName === 'string' ? data.firstName.trim() : ''
+        const last = typeof data.surname === 'string' ? data.surname.trim() : ''
+        if (first || last) {
+          data.firstName = first
+          data.surname = last
+          data.fullName = [first, last].filter(Boolean).join(' ')
+        } else if (typeof data.fullName === 'string' && data.fullName.trim()) {
+          data.fullName = data.fullName.trim()
+        }
+        if (typeof data.memberCode === 'string') {
+          data.memberCode = data.memberCode.trim() || null
+        }
+        if (typeof data.refNo === 'string') {
+          data.refNo = data.refNo.trim() || null
+        }
+        if (typeof data.phone === 'string') {
+          data.phone = data.phone.trim() || null
+        }
+        if (data.isInactive) {
+          data.subsStatus = 'inactive'
+        }
+        return data
+      },
+    ],
+    afterChange: [
+      async ({ doc, previousDoc, req, context }) => {
+        if (context?.skipMemberSubsRecompute) return doc
+        if (previousDoc && Boolean(doc.isInactive) !== Boolean(previousDoc.isInactive)) {
+          await recomputeMemberSubsStatus(req.payload, Number(doc.id), req)
+        }
+        return doc
+      },
+    ],
+  },
   fields: [
     {
-      name: 'memberCode',
-      type: 'text',
-      // required: true,
-      unique: true,
-      index: true,
+      type: 'row',
+      fields: [
+        {
+          name: 'memberCode',
+          type: 'text',
+          label: 'Member Code',
+          unique: true,
+          index: true,
+          admin: {
+            width: '50%',
+            description: 'Unique branch member code (e.g. MEM-001).',
+          },
+        },
+        {
+          name: 'refNo',
+          type: 'text',
+          label: 'REF NO',
+          index: true,
+          admin: {
+            width: '50%',
+            description: 'Legacy SOAM sheet reference number (non-unique).',
+          },
+        },
+      ],
+    },
+    {
+      type: 'row',
+      fields: [
+        {
+          name: 'title',
+          type: 'select',
+          label: 'Title',
+          options: [
+            { label: 'Mr.', value: 'Mr.' },
+            { label: 'Mrs.', value: 'Mrs.' },
+            { label: 'Ms.', value: 'Ms.' },
+            { label: 'Miss', value: 'Miss' },
+          ],
+          admin: {
+            width: '20%',
+          },
+        },
+        {
+          name: 'firstName',
+          type: 'text',
+          label: 'Name',
+          index: true,
+          admin: {
+            width: '40%',
+          },
+        },
+        {
+          name: 'surname',
+          type: 'text',
+          label: 'Surname',
+          index: true,
+          admin: {
+            width: '40%',
+          },
+        },
+      ],
     },
     {
       type: 'row',
@@ -28,11 +131,13 @@ export const Members: CollectionConfig = {
         {
           name: 'fullName',
           type: 'text',
+          label: 'Full Name',
           required: true,
           index: true,
           admin: {
             width: '80%',
-          }
+            description: 'Auto-populated from Name + Surname.',
+          },
         },
         {
           name: 'youth',
@@ -43,25 +148,87 @@ export const Members: CollectionConfig = {
             style: {
               alignSelf: 'flex-end',
             },
-          }
-        }
-      ]
+          },
+        },
+      ],
     },
     {
-      name: 'phone',
-      type: 'text',
-      required: true,
-      index: true,
+      type: 'row',
+      fields: [
+        {
+          name: 'subscriptionAmount',
+          type: 'number',
+          label: 'Annual Subscription (₹)',
+          defaultValue: 240,
+          min: 0,
+          admin: {
+            width: '50%',
+          },
+        },
+        {
+          name: 'handler',
+          type: 'relationship',
+          relationTo: 'users',
+          label: 'C/Member (Handler)',
+          index: true,
+          admin: {
+            width: '50%',
+            description: 'Committee Member point of contact for this member.',
+          },
+        },
+      ],
     },
     {
-      name: 'email',
-      type: 'email',
+      type: 'row',
+      fields: [
+        {
+          name: 'phone',
+          type: 'text',
+          index: true,
+          admin: {
+            width: '35%',
+          },
+        },
+        {
+          name: 'email',
+          type: 'email',
+          admin: {
+            width: '35%',
+          },
+        },
+        {
+          name: 'dob',
+          type: 'date',
+          label: 'Date of Birth',
+          admin: {
+            width: '30%',
+            date: {
+              pickerAppearance: 'dayOnly',
+            },
+          },
+        },
+      ],
+    },
+    {
+      name: 'address',
+      type: 'textarea',
+      label: 'Address',
+    },
+    {
+      name: 'isInactive',
+      type: 'checkbox',
+      label: 'Manually Inactive',
+      defaultValue: false,
+      admin: {
+        position: 'sidebar',
+        description: 'Overrides automatic FY status (e.g. left branch or deceased).',
+      },
     },
     {
       name: 'subsStatus',
       type: 'select',
       required: true,
-      defaultValue: 'active',
+      defaultValue: 'arrears',
       options: [
         { label: 'Active', value: 'active' },
         { label: 'Arrears', value: 'arrears' },

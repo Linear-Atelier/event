@@ -8,6 +8,7 @@ import {
   Calendar,
   QrCode,
   Ticket,
+  Users,
   Wallet,
 } from 'lucide-react'
 import {
@@ -16,6 +17,7 @@ import {
   canViewEvents,
   canViewFinance,
   canViewHome,
+  canViewMembers,
   getDefaultRouteForUser,
 } from '@/access/roles'
 import { getServerUser } from '@/lib/auth'
@@ -117,6 +119,7 @@ export default async function HomePage() {
   const allowScan = canCheckIn(user)
   const allowEvents = canViewEvents(user)
   const allowFinance = canViewFinance(user)
+  const allowMembers = canViewMembers(user)
 
   const { fyCode, eventsCount, totalBookings, totalPax, totalRevenue, nextEvent } =
     await loadHomeData(user)
@@ -124,48 +127,58 @@ export default async function HomePage() {
   const tiles = [
     ...(allowEvents
       ? [
-          {
-            href: '/events',
-            label: 'Events',
-            subtitle: `${eventsCount} in ${fyCode}`,
-            icon: Calendar,
-          },
-        ]
+        {
+          href: '/events',
+          label: 'Events',
+          subtitle: `${eventsCount} in ${fyCode}`,
+          icon: Calendar,
+        },
+      ]
       : []),
     ...(allowBook
       ? [
-          {
-            href: '/desk',
-            label: 'Book Tickets',
-            subtitle: `${totalBookings} bookings · ${totalPax} guests`,
-            icon: Ticket,
-          },
-        ]
+        {
+          href: '/desk',
+          label: 'Book Tickets',
+          subtitle: `${totalBookings} bookings · ${totalPax} guests`,
+          icon: Ticket,
+        },
+      ]
       : []),
     ...(allowScan
       ? [
-          {
-            href: '/scan',
-            label: 'Gate Scan',
-            subtitle: 'QR scan & check-in',
-            icon: QrCode,
-          },
-        ]
+        {
+          href: '/scan',
+          label: 'Gate Scan',
+          subtitle: 'QR scan & check-in',
+          icon: QrCode,
+        },
+      ]
       : []),
     ...(allowFinance
       ? [
-          {
-            href: '/finance',
-            label: 'Finance',
-            subtitle: `₹${totalRevenue.toLocaleString('en-IN')} · ${fyCode}`,
-            icon: Wallet,
-          },
-        ]
+        {
+          href: '/finance',
+          label: 'Finance',
+          subtitle: `₹${totalRevenue.toLocaleString('en-IN')} · ${fyCode}`,
+          icon: Wallet,
+        },
+      ]
+      : []),
+    ...(allowMembers
+      ? [
+        {
+          href: '/members',
+          label: 'Members',
+          subtitle: 'Directory & subscriptions',
+          icon: Users,
+        },
+      ]
       : []),
   ]
 
   return (
-    <main className="mx-auto w-full max-w-2xl space-y-6 px-4 py-5 sm:px-6 pb-24">
+    <main className="mx-auto w-full max-w-2xl space-y-6 px-4 py-5 sm:px-6 pb-20">
       {/* Next Upcoming Event */}
       <section aria-label="Next Upcoming Event">
         <div className="mb-2.5 flex items-center justify-between gap-2">

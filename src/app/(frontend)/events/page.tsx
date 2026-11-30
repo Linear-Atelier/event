@@ -74,7 +74,7 @@ export default async function EventsPage() {
   const items = await loadEventListItems(user)
 
   return (
-    <main className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 pb-24">
+    <main className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 pb-20">
       <EventsListClient
         events={items}
         canBook={canBookTickets(user)}

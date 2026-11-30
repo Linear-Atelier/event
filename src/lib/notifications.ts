@@ -226,13 +226,13 @@ export async function sendBookingNotifications(
   const qrPngUrl = `${baseUrl}/api/qr/${encodeURIComponent(input.bookingCode)}.png?style=square&v=5`
   const formattedDate = input.eventDate
     ? new Date(input.eventDate).toLocaleString('en-IN', {
-        weekday: 'short',
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
     : 'TBA'
 
   const results: {
@@ -451,7 +451,7 @@ export async function sendBookingNotifications(
 
           <div style="border-top: 1px dashed #e2e8f0; margin: 22px 0 14px;"></div>
           <p style="font-size: 11px; color: #94a3b8; text-align: center; margin: 0;">
-            Linear Atelier · Ticketing Partner
+            Linear Atelier · Digital Partner
           </p>
         </div>
       `
@@ -556,13 +556,13 @@ export async function sendPaymentLinkEmail(
 
   const formattedDate = input.eventDate
     ? new Date(input.eventDate).toLocaleString('en-IN', {
-        weekday: 'short',
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
     : 'TBA'
   const holdMins = input.expiresInMinutes ?? 10
 
@@ -601,7 +601,7 @@ export async function sendPaymentLinkEmail(
 
         <div style="border-top: 1px dashed #e4e4e7; margin: 20px 0 12px;"></div>
         <p style="font-size: 11px; color: #a1a1aa; text-align: center; margin: 0;">
-          Linear Atelier · Ticketing Partner
+          Linear Atelier · Digital Partner
         </p>
       </div>
     `

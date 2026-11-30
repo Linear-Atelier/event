@@ -45,9 +45,10 @@ interface EventOption {
 
 interface MemberResult {
   id: number
-  memberCode: string
+  memberCode?: string | null
+  refNo?: string | null
   fullName: string
-  phone: string
+  phone?: string | null
   email?: string | null
   subsStatus: 'active' | 'arrears' | 'inactive'
   subsPaidUntil?: string | null
@@ -259,7 +260,7 @@ export function BookingDeskClient({
   function selectMember(m: MemberResult) {
     setSelectedMember(m)
     setHolderName(m.fullName)
-    setPhone(m.phone)
+    setPhone(m.phone || '')
     setEmail(m.email || '')
     setHolderTouched(true)
     setPhoneTouched(true)

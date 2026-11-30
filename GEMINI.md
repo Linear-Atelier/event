@@ -1,5 +1,5 @@
 # Project: AIAIA Cochin Branch — Event Ticketing & Gate Management System
-Ticketing Partner: Linear Atelier (linearatelier.com)
+Digital Partner: Linear Atelier (linearatelier.com)
 Target Scale: < 1,000 pax per event (~300–450 bookings)
 
 ## 1. Tech Stack & Runtime
@@ -10,7 +10,7 @@ Target Scale: < 1,000 pax per event (~300–450 bookings)
 - Direct SQL / Hot Paths: Use `payload.db.drizzle` for atomic offline check-in syncs and Treasurer `SUM`/`GROUP BY` aggregations
 - Offline PWA: IndexedDB (`Dexie.js`) + Service Worker + Ed25519 QR signing/verification (`@noble/ed25519`)
 - Notifications:
-  - WhatsApp: Meta WhatsApp Business Cloud API (Utility template; footer: `Linear Atelier · Ticketing Partner`)
+  - WhatsApp: Meta WhatsApp Business Cloud API (Utility template; footer: `Linear Atelier · Digital Partner`)
   - Email Fallback: Plunk (`POST https://api.useplunk.com/v1/send`) using hosted PNG URLs for QR cards (never inline base64)
 - Payments: Offline/manual tracking in V1; schema pre-wired (`gatewayProvider`, `gatewayRefId`) for Razorpay / Cashfree later
 

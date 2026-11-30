@@ -158,6 +158,7 @@ export interface Config {
   collections: {
     users: User;
     members: Member;
+    'member-subscriptions': MemberSubscription;
     events: Event;
     'ticket-types': TicketType;
     'table-types': TableType;
@@ -177,6 +178,7 @@ export interface Config {
   collectionsSelect: {
     users: UsersSelect<false> | UsersSelect<true>;
     members: MembersSelect<false> | MembersSelect<true>;
+    'member-subscriptions': MemberSubscriptionsSelect<false> | MemberSubscriptionsSelect<true>;
     events: EventsSelect<false> | EventsSelect<true>;
     'ticket-types': TicketTypesSelect<false> | TicketTypesSelect<true>;
     'table-types': TableTypesSelect<false> | TableTypesSelect<true>;
@@ -238,7 +240,7 @@ export interface User {
   id: number;
   name: string;
   phone?: string | null;
-  roles: ('super_admin' | 'treasurer' | 'booking_officer' | 'gate_staff' | 'committee_member')[];
+  roles: ('super_admin' | 'treasurer' | 'booking_officer' | 'gate_staff' | 'member_manager' | 'committee_member')[];
   createdBy?: {
     relationTo: 'users';
     value: number | User;
@@ -286,13 +288,65 @@ export interface User {
  */
 export interface Member {
   id: number;
+  /**
+   * Unique branch member code (e.g. MEM-001).
+   */
   memberCode?: string | null;
+  /**
+   * Legacy SOAM sheet reference number (non-unique).
+   */
+  refNo?: string | null;
+  title?: ('Mr.' | 'Mrs.' | 'Ms.' | 'Miss') | null;
+  firstName?: string | null;
+  surname?: string | null;
+  /**
+   * Auto-populated from Name + Surname.
+   */
   fullName: string;
   youth?: boolean | null;
-  phone: string;
+  subscriptionAmount?: number | null;
+  /**
+   * Committee Member point of contact for this member.
+   */
+  handler?: (number | null) | User;
+  phone?: string | null;
   email?: string | null;
+  dob?: string | null;
+  address?: string | null;
+  /**
+   * Overrides automatic FY status (e.g. left branch or deceased).
+   */
+  isInactive?: boolean | null;
   subsStatus: 'active' | 'arrears' | 'inactive';
   subsPaidUntil?: string | null;
+  createdBy?: {
+    relationTo: 'users';
+    value: number | User;
+  } | null;
+  updatedBy?: {
+    relationTo: 'users';
+    value: number | User;
+  } | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "member-subscriptions".
+ */
+export interface MemberSubscription {
+  id: number;
+  member: number | Member;
+  /**
+   * Normalized FY code (e.g. FY26-27).
+   */
+  financialYear: string;
+  amountPaid: number;
+  receiptNo?: string | null;
+  paidAt?: string | null;
+  paymentMode?: ('CASH' | 'UPI' | 'BANK_TRANSFER' | 'LEGACY') | null;
+  notes?: string | null;
+  recordedBy?: (number | null) | User;
   createdBy?: {
     relationTo: 'users';
     value: number | User;
@@ -680,6 +734,10 @@ export interface PayloadLockedDocument {
         value: number | Member;
       } | null)
     | ({
+        relationTo: 'member-subscriptions';
+        value: number | MemberSubscription;
+      } | null)
+    | ({
         relationTo: 'events';
         value: number | Event;
       } | null)
@@ -818,12 +876,39 @@ export interface UsersSelect<T extends boolean = true> {
  */
 export interface MembersSelect<T extends boolean = true> {
   memberCode?: T;
+  refNo?: T;
+  title?: T;
+  firstName?: T;
+  surname?: T;
   fullName?: T;
   youth?: T;
+  subscriptionAmount?: T;
+  handler?: T;
   phone?: T;
   email?: T;
+  dob?: T;
+  address?: T;
+  isInactive?: T;
   subsStatus?: T;
   subsPaidUntil?: T;
+  createdBy?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "member-subscriptions_select".
+ */
+export interface MemberSubscriptionsSelect<T extends boolean = true> {
+  member?: T;
+  financialYear?: T;
+  amountPaid?: T;
+  receiptNo?: T;
+  paidAt?: T;
+  paymentMode?: T;
+  notes?: T;
+  recordedBy?: T;
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;
@@ -1136,6 +1221,7 @@ export interface CollectionQueryWidget {
     relatedCollection:
       | 'users'
       | 'members'
+      | 'member-subscriptions'
       | 'events'
       | 'ticket-types'
       | 'table-types'
@@ -1170,6 +1256,7 @@ export interface ActivityWidget {
       | (
           | 'users'
           | 'members'
+          | 'member-subscriptions'
           | 'events'
           | 'ticket-types'
           | 'table-types'

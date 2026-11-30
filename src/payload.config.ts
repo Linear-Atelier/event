@@ -13,6 +13,7 @@ import { Events } from './collections/Events'
 import { TableTypes } from './collections/TableTypes'
 import { Media } from './collections/Media'
 import { Members } from './collections/Members'
+import { MemberSubscriptions } from './collections/MemberSubscriptions'
 import { NotificationLogs } from './collections/NotificationLogs'
 import { TicketCheckinSlots } from './collections/TicketCheckinSlots'
 import { TicketTypes } from './collections/TicketTypes'
@@ -35,6 +36,7 @@ export default buildConfig({
   collections: [
     Users,
     Members,
+    MemberSubscriptions,
     Events,
     TicketTypes,
     TableTypes,

@@ -234,7 +234,7 @@ export function TicketPassModal({
         )}
 
         <p className="text-center text-xs font-medium text-neutral-400">
-          Linear Atelier · Ticketing Partner
+          Linear Atelier · Digital Partner
         </p>
       </div>
     </ModalShell>

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowRight, KeyRound, Lock, Mail, RotateCw } from 'lucide-react'
+import { ArrowRight, CircleArrowOutUpRight, KeyRound, Lock, Mail, RotateCw } from 'lucide-react'
 import Image from 'next/image'
 import {
   Button,
@@ -11,6 +11,7 @@ import {
   SegmentedTabs,
   TextInput,
 } from '@/components/ui/primitives'
+import Link from 'next/link'
 
 type LoginMode = 'password' | 'otp'
 
@@ -134,10 +135,10 @@ export default function LoginPage() {
           <Image src="/AIAIA Logo.png" alt="AIAIA Cochin logo" width={64} height={64} />
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-neutral-600">
-              AIAIA Cochin Branch
+              All India Anglo-Indian Association Cochin Branch
             </p>
             <h1 className="mt-0.5 text-2xl font-extrabold tracking-tight text-neutral-950">
-              Committee Sign In
+              Committee Portal
             </h1>
           </div>
         </div>
@@ -309,9 +310,10 @@ export default function LoginPage() {
           </form>
         )}
 
-        <p className="mt-6 text-center text-sm font-semibold text-neutral-600">
-          Linear Atelier · Ticketing Partner
-        </p>
+        <Link href="https://linearatelier.com" target="_blank" className="text-blue-600 flex items-center justify-center gap-2 underline text-center text-sm font-semibold mt-6">
+          Linear Atelier · Digital Partner
+          <CircleArrowOutUpRight className="h-4 w-4" />
+        </Link>
       </div>
     </div>
   )
