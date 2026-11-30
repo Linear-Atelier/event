@@ -922,9 +922,9 @@ export function MembersClient({
             }}
           >
             <option value="all">
-              {loadedAll ? 'All C/Members' : `Load All C/Members (${totalMembersCount})`}
+              {loadedAll ? 'All Members' : `Load All Members (${totalMembersCount})`}
             </option>
-            <option value="unassigned">Unassigned Handler</option>
+            <option value="unassigned">Unassigned</option>
             {handlers.map((h) => (
               <option key={h.id} value={String(h.id)}>
                 {h.name}
