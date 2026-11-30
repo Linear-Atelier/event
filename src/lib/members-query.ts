@@ -135,6 +135,8 @@ export async function fetchMembersPage(params: {
       dob: m.dob ? String(m.dob).slice(0, 10) : null,
       address: m.address || null,
       youth: Boolean(m.youth),
+      spouseOfMember: Boolean(m.spouseOfMember),
+      childOfMember: Boolean(m.childOfMember),
       isInactive: Boolean(m.isInactive),
       joinedFy: m.joinedFy || null,
       subsStatus: m.subsStatus,

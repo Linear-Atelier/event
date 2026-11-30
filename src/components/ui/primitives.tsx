@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Loader2, X } from 'lucide-react'
 
@@ -425,6 +425,36 @@ export function EmptyState({
 /*  Modal Shell (Bottom sheet on mobile, centered dialog on desktop)          */
 /* -------------------------------------------------------------------------- */
 
+let openModalCount = 0
+let modalHistorySeq = 0
+let activeModalKey: string | null = null
+let savedHtmlOverflow = ''
+let savedBodyOverflow = ''
+let savedBodyOverscroll = ''
+
+function lockPageScroll() {
+  if (typeof document === 'undefined') return
+  if (openModalCount === 0) {
+    savedHtmlOverflow = document.documentElement.style.overflow
+    savedBodyOverflow = document.body.style.overflow
+    savedBodyOverscroll = document.body.style.overscrollBehavior
+    document.documentElement.style.overflow = 'hidden'
+    document.body.style.overflow = 'hidden'
+    document.body.style.overscrollBehavior = 'none'
+  }
+  openModalCount += 1
+}
+
+function unlockPageScroll() {
+  if (typeof document === 'undefined') return
+  openModalCount = Math.max(0, openModalCount - 1)
+  if (openModalCount === 0) {
+    document.documentElement.style.overflow = savedHtmlOverflow
+    document.body.style.overflow = savedBodyOverflow
+    document.body.style.overscrollBehavior = savedBodyOverscroll
+  }
+}
+
 export function ModalShell({
   title,
   subtitle,
@@ -447,6 +477,94 @@ export function ModalShell({
   children: React.ReactNode
 }) {
   const isDark = tone === 'dark'
+  const onCloseRef = useRef(onClose)
+  const disableCloseRef = useRef(disableClose)
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  useEffect(() => {
+    disableCloseRef.current = disableClose
+  }, [disableClose])
+
+  // Lock background page scroll while modal is open
+  useEffect(() => {
+    lockPageScroll()
+    return () => {
+      unlockPageScroll()
+    }
+  }, [])
+
+  // Intercept device/browser Back button to close modal instead of navigating away
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const modalKey = `modal-${++modalHistorySeq}`
+    const prevState =
+      window.history.state && typeof window.history.state === 'object'
+        ? (window.history.state as Record<string, unknown>)
+        : {}
+
+    if (typeof prevState.__modalKey === 'string') {
+      // Replacing an immediately-closed modal (e.g. Reminder -> Edit Profile)
+      window.history.replaceState({ ...prevState, __modalKey: modalKey }, '', window.location.href)
+    } else {
+      window.history.pushState({ ...prevState, __modalKey: modalKey }, '', window.location.href)
+    }
+    activeModalKey = modalKey
+
+    let closedByPopState = false
+
+    const handlePopState = () => {
+      const currentKey =
+        window.history.state && typeof window.history.state === 'object'
+          ? (window.history.state as Record<string, unknown>).__modalKey
+          : undefined
+      if (currentKey === modalKey) return
+
+      if (disableCloseRef.current) {
+        // Keep modal open while a save/request is in flight
+        window.history.pushState(
+          {
+            ...(window.history.state && typeof window.history.state === 'object'
+              ? (window.history.state as Record<string, unknown>)
+              : {}),
+            __modalKey: modalKey,
+          },
+          '',
+          window.location.href,
+        )
+        return
+      }
+
+      closedByPopState = true
+      if (activeModalKey === modalKey) {
+        activeModalKey = null
+      }
+      onCloseRef.current()
+    }
+
+    window.addEventListener('popstate', handlePopState)
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState)
+      if (activeModalKey === modalKey) {
+        activeModalKey = null
+      }
+      if (!closedByPopState) {
+        // Cleanly pop our synthetic history entry unless another modal replaced it
+        window.setTimeout(() => {
+          const curKey =
+            window.history.state && typeof window.history.state === 'object'
+              ? (window.history.state as Record<string, unknown>).__modalKey
+              : undefined
+          if (activeModalKey === null && curKey === modalKey) {
+            window.history.back()
+          }
+        }, 0)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -510,7 +628,7 @@ export function ModalShell({
         </div>
 
         {/* Scrollable Body */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 pb-6">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 pb-6">{children}</div>
 
         {/* Sticky Footer */}
         {footer && (

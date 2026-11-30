@@ -85,6 +85,8 @@ export interface MemberRow {
   dob: string | null
   address: string | null
   youth: boolean
+  spouseOfMember: boolean
+  childOfMember: boolean
   isInactive: boolean
   joinedFy: string | null
   subsStatus: 'active' | 'arrears' | 'inactive'
@@ -196,6 +198,8 @@ export function MembersClient({
   const [formDob, setFormDob] = useState('')
   const [formAddress, setFormAddress] = useState('')
   const [formYouth, setFormYouth] = useState(false)
+  const [formSpouseOfMember, setFormSpouseOfMember] = useState(false)
+  const [formChildOfMember, setFormChildOfMember] = useState(false)
   const [formInactive, setFormInactive] = useState(false)
   const [savingMember, setSavingMember] = useState(false)
   const [memberError, setMemberError] = useState<string | null>(null)
@@ -365,6 +369,8 @@ export function MembersClient({
       setFormDob('')
       setFormAddress('')
       setFormYouth(false)
+      setFormSpouseOfMember(false)
+      setFormChildOfMember(false)
       setFormInactive(false)
     } else {
       setFormMemberCode(target.memberCode || '')
@@ -381,6 +387,8 @@ export function MembersClient({
       setFormDob(target.dob || '')
       setFormAddress(target.address || '')
       setFormYouth(target.youth)
+      setFormSpouseOfMember(target.spouseOfMember)
+      setFormChildOfMember(target.childOfMember)
       setFormInactive(target.isInactive)
     }
   }
@@ -412,6 +420,8 @@ export function MembersClient({
           dob: formDob || null,
           address: formAddress || null,
           youth: formYouth,
+          spouseOfMember: formSpouseOfMember,
+          childOfMember: formChildOfMember,
           isInactive: formInactive,
         }),
       })
@@ -444,6 +454,8 @@ export function MembersClient({
         dob: saved.dob ? String(saved.dob).slice(0, 10) : null,
         address: saved.address || null,
         youth: Boolean(saved.youth),
+        spouseOfMember: Boolean(saved.spouseOfMember),
+        childOfMember: Boolean(saved.childOfMember),
         isInactive: Boolean(saved.isInactive),
         joinedFy: saved.joinedFy || null,
         subsStatus: saved.subsStatus,
@@ -750,11 +762,10 @@ export function MembersClient({
                     type="button"
                     disabled={loadingPage}
                     onClick={() => void fetchPage({ page: item, scrollToTop: true })}
-                    className={`inline-flex h-9 min-w-9 items-center justify-center rounded-xl border px-2 text-xs font-bold tabular-nums transition ${
-                      item === page
-                        ? 'border-neutral-900 bg-neutral-900 text-white'
-                        : 'border-neutral-200 bg-white text-neutral-800 hover:bg-neutral-100'
-                    }`}
+                    className={`inline-flex h-9 min-w-9 items-center justify-center rounded-xl border px-2 text-xs font-bold tabular-nums transition ${item === page
+                      ? 'border-neutral-900 bg-neutral-900 text-white'
+                      : 'border-neutral-200 bg-white text-neutral-800 hover:bg-neutral-100'
+                      }`}
                   >
                     {item}
                   </button>
@@ -1989,7 +2000,7 @@ export function MembersClient({
               />
             </div>
 
-            <div className="flex flex-wrap gap-4 pt-1">
+            <div className="flex flex-wrap gap-4 pt-1 mb-10">
               <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-neutral-800">
                 <input
                   type="checkbox"
@@ -1999,6 +2010,26 @@ export function MembersClient({
                   className="h-5 w-5 rounded accent-neutral-900"
                 />
                 Youth Member
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-neutral-800">
+                <input
+                  type="checkbox"
+                  disabled={!canManage}
+                  checked={formSpouseOfMember}
+                  onChange={(e) => setFormSpouseOfMember(e.target.checked)}
+                  className="h-5 w-5 rounded accent-neutral-900"
+                />
+                Spouse of a Member
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-neutral-800">
+                <input
+                  type="checkbox"
+                  disabled={!canManage}
+                  checked={formChildOfMember}
+                  onChange={(e) => setFormChildOfMember(e.target.checked)}
+                  className="h-5 w-5 rounded accent-neutral-900"
+                />
+                Child of a Member
               </label>
               <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-neutral-800">
                 <input
@@ -2029,7 +2060,7 @@ export function MembersClient({
                   loading={savingMember}
                   className="flex-[1.5]"
                 >
-                  Save Member
+                  Save
                 </Button>
               </div>
             )}

@@ -2,7 +2,18 @@
 
 import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowRight, CircleArrowOutUpRight, KeyRound, Lock, Mail, RotateCw } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  CircleArrowOutUpRight,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  Mail,
+  RotateCw,
+} from 'lucide-react'
 import Image from 'next/image'
 import {
   Button,
@@ -20,6 +31,9 @@ export default function LoginPage() {
   const [mode, setMode] = useState<LoginMode>('otp')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [forgotMode, setForgotMode] = useState(false)
+  const [forgotSent, setForgotSent] = useState(false)
   const [otpCode, setOtpCode] = useState('')
   const [otpSent, setOtpSent] = useState(false)
   const [resendCooldown, setResendCooldown] = useState(0)
@@ -37,10 +51,36 @@ export default function LoginPage() {
 
   function switchMode(nextMode: LoginMode) {
     setMode(nextMode)
+    setForgotMode(false)
+    setForgotSent(false)
     setError(null)
     setInfo(null)
     setOtpSent(false)
     setOtpCode('')
+  }
+
+  async function handleForgotSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    setError(null)
+    setInfo(null)
+    setLoading(true)
+    try {
+      const res = await fetch('/api/users/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setError(data?.errors?.[0]?.message || data?.message || 'Could not send reset email.')
+        return
+      }
+      setForgotSent(true)
+    } catch {
+      setError('Network error. Please check your connection.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   async function handlePasswordSubmit(e: React.FormEvent) {
@@ -153,7 +193,7 @@ export default function LoginPage() {
         />
 
         {/* Password Login Form */}
-        {mode === 'password' && (
+        {mode === 'password' && !forgotMode && (
           <form onSubmit={handlePasswordSubmit} className="mt-5 space-y-4">
             {error && (
               <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
@@ -179,19 +219,43 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <FieldLabel htmlFor="login-password">Password</FieldLabel>
+              <div className="mb-1.5 flex items-center justify-between">
+                <FieldLabel htmlFor="login-password" className="mb-0">
+                  Password
+                </FieldLabel>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotMode(true)
+                    setForgotSent(false)
+                    setError(null)
+                    setInfo(null)
+                  }}
+                  className="text-xs font-bold text-neutral-700 underline underline-offset-2 hover:text-neutral-950"
+                >
+                  Forgot password?
+                </button>
+              </div>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-neutral-500" />
                 <TextInput
                   id="login-password"
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   required
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="pl-11"
+                  className="pl-11 pr-11"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-1.5 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800"
+                >
+                  {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </button>
               </div>
             </div>
 
@@ -200,6 +264,89 @@ export default function LoginPage() {
               {!loading && <ArrowRight className="h-5 w-5" />}
             </Button>
           </form>
+        )}
+
+        {/* Forgot Password Flow */}
+        {mode === 'password' && forgotMode && (
+          <div className="mt-5 space-y-4">
+            {forgotSent ? (
+              <div className="space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+                <div className="flex items-start gap-2.5">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
+                  <div>
+                    <div className="font-extrabold">Reset link sent</div>
+                    <p className="mt-1 text-emerald-900">
+                      If an account exists for <span className="font-bold">{email.trim()}</span>, we
+                      have emailed a password reset link. Please check your inbox.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  fullWidth
+                  onClick={() => {
+                    setForgotMode(false)
+                    setForgotSent(false)
+                    setError(null)
+                  }}
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Back to Sign In
+                </Button>
+              </div>
+            ) : (
+              <form onSubmit={handleForgotSubmit} className="space-y-4">
+                {error && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
+                    {error}
+                  </div>
+                )}
+
+                <p className="text-sm text-neutral-600">
+                  Enter your committee email and we&apos;ll send you a link to reset your password.
+                </p>
+
+                <div>
+                  <FieldLabel htmlFor="forgot-email">Committee Email</FieldLabel>
+                  <div className="relative">
+                    <Mail className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-neutral-500" />
+                    <TextInput
+                      id="forgot-email"
+                      type="email"
+                      required
+                      autoComplete="email"
+                      autoFocus
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="officer@aiaiacochin.org"
+                      className="pl-11"
+                    />
+                  </div>
+                </div>
+
+                <Button type="submit" loading={loading} fullWidth size="lg">
+                  {loading ? 'Sending reset link…' : 'Send Reset Link'}
+                  {!loading && <ArrowRight className="h-5 w-5" />}
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  fullWidth
+                  disabled={loading}
+                  onClick={() => {
+                    setForgotMode(false)
+                    setError(null)
+                  }}
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Back to Sign In
+                </Button>
+              </form>
+            )}
+          </div>
         )}
 
         {/* Email OTP Step 1 */}

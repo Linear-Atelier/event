@@ -37,6 +37,8 @@ export async function POST(request: Request) {
     const dob = body.dob ? String(body.dob).trim() : null
     const address = body.address ? String(body.address).trim() : null
     const youth = Boolean(body.youth)
+    const spouseOfMember = Boolean(body.spouseOfMember)
+    const childOfMember = Boolean(body.childOfMember)
     const isInactive = Boolean(body.isInactive)
     const joinedFy = body.joinedFy ? String(body.joinedFy).trim() : null
 
@@ -64,6 +66,8 @@ export async function POST(request: Request) {
           dob,
           address,
           youth,
+          spouseOfMember,
+          childOfMember,
           isInactive,
           joinedFy,
         },
@@ -101,6 +105,8 @@ export async function POST(request: Request) {
           dob,
           address,
           youth,
+          spouseOfMember,
+          childOfMember,
           isInactive,
           joinedFy,
           subsStatus: isInactive ? 'inactive' : 'arrears',

@@ -165,6 +165,18 @@ export const Members: CollectionConfig = {
       ],
     },
     {
+      name: 'spouseOfMember',
+      type: 'checkbox',
+      label: 'Spouse of a Member',
+      defaultValue: false,
+    },
+    {
+      name: 'childOfMember',
+      type: 'checkbox',
+      label: 'Child of a Member',
+      defaultValue: false,
+    },
+    {
       type: 'row',
       fields: [
         {
