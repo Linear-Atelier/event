@@ -226,6 +226,7 @@ export async function sendBookingNotifications(
   const qrPngUrl = `${baseUrl}/api/qr/${encodeURIComponent(input.bookingCode)}.png?style=square&v=5`
   const formattedDate = input.eventDate
     ? new Date(input.eventDate).toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
       weekday: 'short',
       day: 'numeric',
       month: 'short',
@@ -556,6 +557,7 @@ export async function sendPaymentLinkEmail(
 
   const formattedDate = input.eventDate
     ? new Date(input.eventDate).toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
       weekday: 'short',
       day: 'numeric',
       month: 'short',

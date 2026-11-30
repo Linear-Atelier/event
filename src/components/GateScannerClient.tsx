@@ -909,6 +909,7 @@ export function GateScannerClient({
                   <span className="ml-1.5 text-neutral-400">
                     ·{' '}
                     {new Date(lastSyncedAt).toLocaleTimeString('en-IN', {
+                      timeZone: 'Asia/Kolkata',
                       hour: '2-digit',
                       minute: '2-digit',
                     })}
@@ -1326,6 +1327,7 @@ export function GateScannerClient({
                                 <div className="text-xs font-medium text-neutral-600">
                                   Checked in at{' '}
                                   {new Date(slot.checkedInAt!).toLocaleTimeString('en-IN', {
+                                    timeZone: 'Asia/Kolkata',
                                     hour: '2-digit',
                                     minute: '2-digit',
                                   })}

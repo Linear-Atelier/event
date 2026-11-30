@@ -943,6 +943,7 @@ export function EventDashboardClient({
                     <div className="shrink-0 text-right tabular-nums">
                       <div className="text-sm font-bold text-neutral-950">
                         {new Date(c.checkedInAt).toLocaleTimeString('en-IN', {
+                          timeZone: 'Asia/Kolkata',
                           hour: '2-digit',
                           minute: '2-digit',
                         })}
@@ -974,6 +975,7 @@ export function EventDashboardClient({
                   <tr key={c.id}>
                     <td className="px-4 py-3 font-medium text-neutral-700 tabular-nums">
                       {new Date(c.checkedInAt).toLocaleTimeString('en-IN', {
+                        timeZone: 'Asia/Kolkata',
                         hour: '2-digit',
                         minute: '2-digit',
                       })}

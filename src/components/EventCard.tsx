@@ -59,6 +59,7 @@ export function EventCard({
             <Calendar className="h-4 w-4 shrink-0 text-white/90" />
             <span>
               {new Date(ev.date).toLocaleString('en-IN', {
+                timeZone: 'Asia/Kolkata',
                 day: 'numeric',
                 month: 'short',
                 year: 'numeric',
