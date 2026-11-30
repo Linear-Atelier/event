@@ -4,6 +4,7 @@ import { Nunito_Sans } from 'next/font/google'
 import { getServerUser } from '@/lib/auth'
 import { AppNavbar } from '@/components/AppNavbar'
 import { PageNavigationLoader } from '@/components/PageNavigationLoader'
+import { PwaInstallPrompt } from '@/components/PwaInstallPrompt'
 import './styles.css'
 
 const nunitoSans = Nunito_Sans({
@@ -16,6 +17,11 @@ export const metadata: Metadata = {
   title: 'AIAIA Cochin - Manager by Linear Atelier',
   description: 'Manager for AIAIA Cochin Branch · Linear Atelier',
   manifest: '/manifest.json',
+  appleWebApp: {
+    capable: true,
+    title: 'AIAIA Cochin',
+    statusBarStyle: 'default',
+  },
   robots: {
     index: false,
     follow: false,
@@ -45,6 +51,7 @@ export default async function RootLayout(props: { children: React.ReactNode }) {
     <html lang="en" className={nunitoSans.variable}>
       <head>
         <link href="/favicon.ico" rel="icon" sizes="32x32" />
+        <link href="/AIAIA Logo.png" rel="apple-touch-icon" />
       </head>
       <body className="min-h-screen bg-neutral-50 font-sans text-neutral-900 antialiased">
         <Suspense fallback={null}>
@@ -54,6 +61,7 @@ export default async function RootLayout(props: { children: React.ReactNode }) {
           <div className="flex min-h-screen flex-col">
             <AppNavbar user={user} />
             <div className="">{children}</div>
+            <PwaInstallPrompt />
           </div>
         ) : (
           children
