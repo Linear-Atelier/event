@@ -18,6 +18,7 @@ import { NotificationLogs } from './collections/NotificationLogs'
 import { TicketCheckinSlots } from './collections/TicketCheckinSlots'
 import { TicketTypes } from './collections/TicketTypes'
 import { Users } from './collections/Users'
+import { PortalSettings } from './globals/PortalSettings'
 import { plunkEmailAdapter } from './lib/plunk-email-adapter'
 
 const filename = fileURLToPath(import.meta.url)
@@ -47,6 +48,7 @@ export default buildConfig({
     NotificationLogs,
     Media,
   ],
+  globals: [PortalSettings],
   editor: lexicalEditor(),
   email: plunkEmailAdapter({
     apiKey: process.env.PLUNK_API_KEY,

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
+import { sql } from '@payloadcms/db-postgres/drizzle'
 import config from '@payload-config'
 import { getRequestUser, userHasRole } from '@/lib/auth'
 
@@ -18,26 +19,54 @@ export async function GET(request: Request) {
     const q = (searchParams.get('q') || '').trim()
 
     const payload = await getPayload({ config })
-    const res = await payload.find({
-      collection: 'members',
-      user,
-      overrideAccess: false,
-      where: q
-        ? {
-            or: [
-              { fullName: { contains: q } },
-              { phone: { contains: q } },
-              { memberCode: { contains: q } },
-              { refNo: { contains: q } },
-            ],
-          }
-        : undefined,
-      limit: 20,
-      sort: 'fullName',
-      depth: 0,
-    })
+    const db = payload.db.drizzle
 
-    return NextResponse.json({ members: res.docs })
+    const pattern = `%${q}%`
+    const res = q
+      ? await db.execute(sql`
+          SELECT
+            id,
+            member_code AS "memberCode",
+            ref_no AS "refNo",
+            title,
+            full_name AS "fullName",
+            nickname,
+            phone,
+            email,
+            subs_status AS "subsStatus",
+            subs_paid_until AS "subsPaidUntil"
+          FROM members
+          WHERE
+            full_name ILIKE ${pattern}
+            OR COALESCE(first_name, '') ILIKE ${pattern}
+            OR COALESCE(surname, '') ILIKE ${pattern}
+            OR COALESCE(nickname, '') ILIKE ${pattern}
+            OR COALESCE(phone, '') ILIKE ${pattern}
+            OR COALESCE(member_code, '') ILIKE ${pattern}
+            OR COALESCE(ref_no, '') ILIKE ${pattern}
+          ORDER BY
+            CASE WHEN ref_no = ${q} THEN 0 ELSE 1 END,
+            full_name ASC
+          LIMIT 20
+        `)
+      : await db.execute(sql`
+          SELECT
+            id,
+            member_code AS "memberCode",
+            ref_no AS "refNo",
+            title,
+            full_name AS "fullName",
+            nickname,
+            phone,
+            email,
+            subs_status AS "subsStatus",
+            subs_paid_until AS "subsPaidUntil"
+          FROM members
+          ORDER BY full_name ASC
+          LIMIT 20
+        `)
+
+    return NextResponse.json({ members: res.rows })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Member search failed'
     return NextResponse.json({ error: message }, { status: 500 })

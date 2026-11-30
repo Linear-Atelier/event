@@ -20,6 +20,7 @@ export async function POST(request: Request) {
     const id = body.id ? Number(body.id) : null
     const firstName = String(body.firstName || '').trim()
     const surname = String(body.surname || '').trim()
+    const nickname = body.nickname ? String(body.nickname).trim() : null
     const fullName = [firstName, surname].filter(Boolean).join(' ') || String(body.fullName || '').trim()
 
     if (!fullName) {
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
     const address = body.address ? String(body.address).trim() : null
     const youth = Boolean(body.youth)
     const isInactive = Boolean(body.isInactive)
+    const joinedFy = body.joinedFy ? String(body.joinedFy).trim() : null
 
     const payload = await getPayload({ config })
 
@@ -53,6 +55,7 @@ export async function POST(request: Request) {
           title,
           firstName: firstName || fullName,
           surname: surname || null,
+          nickname,
           fullName,
           subscriptionAmount,
           handler: handlerId,
@@ -62,6 +65,7 @@ export async function POST(request: Request) {
           address,
           youth,
           isInactive,
+          joinedFy,
         },
       })
     } else {
@@ -88,6 +92,7 @@ export async function POST(request: Request) {
           title,
           firstName: firstName || fullName,
           surname: surname || null,
+          nickname,
           fullName,
           subscriptionAmount,
           handler: handlerId,
@@ -97,6 +102,7 @@ export async function POST(request: Request) {
           address,
           youth,
           isInactive,
+          joinedFy,
           subsStatus: isInactive ? 'inactive' : 'arrears',
         },
       })

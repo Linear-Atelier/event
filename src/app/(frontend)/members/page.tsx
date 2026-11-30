@@ -6,15 +6,12 @@ import {
   canManageMembers,
   canViewMembers,
   getDefaultRouteForUser,
+  hasAnyRole,
 } from '@/access/roles'
 import { getServerUser } from '@/lib/auth'
-import { compareFinancialYearCodesDesc, getFinancialYearForDate } from '@/lib/financial-year'
-import {
-  MembersClient,
-  type MemberRow,
-  type MemberSubRow,
-} from '@/components/MembersClient'
-import type { User } from '@/payload-types'
+import { getFinancialYearForDate } from '@/lib/financial-year'
+import { fetchMembersPage, MEMBERS_PAGE_SIZE } from '@/lib/members-query'
+import { MembersClient } from '@/components/MembersClient'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,23 +22,24 @@ export default async function MembersPage() {
 
   const payload = await getPayload({ config })
   const currentFy = getFinancialYearForDate(new Date())
+  const scopeToOwnHandler = hasAnyRole(user, ['member_manager'])
 
-  const [membersRes, subsRes, usersRes] = await Promise.all([
-    payload.find({
-      collection: 'members',
+  const [initialPage, totalCountRes, usersRes, portalSettings] = await Promise.all([
+    fetchMembersPage({
+      payload,
       user,
-      overrideAccess: false,
-      sort: 'surname',
-      limit: 3000,
-      depth: 1,
+      currentFyCode: currentFy.code,
+      page: 1,
+      limit: MEMBERS_PAGE_SIZE,
+      handlerFilter: scopeToOwnHandler ? String(user.id) : 'all',
     }),
-    payload.find({
-      collection: 'member-subscriptions',
-      user,
-      overrideAccess: false,
-      limit: 20000,
-      depth: 0,
-    }),
+    scopeToOwnHandler
+      ? payload.count({
+          collection: 'members',
+          user,
+          overrideAccess: false,
+        })
+      : Promise.resolve(null),
     payload.find({
       collection: 'users',
       user,
@@ -50,70 +48,41 @@ export default async function MembersPage() {
       limit: 200,
       depth: 0,
     }),
+    payload
+      .findGlobal({
+        slug: 'portal-settings',
+        overrideAccess: true,
+      })
+      .catch(() => null),
   ])
 
-  const subsByMember = new Map<number, MemberSubRow[]>()
-  for (const s of subsRes.docs) {
-    const mId =
-      typeof s.member === 'object' && s.member !== null
-        ? Number(s.member.id)
-        : Number(s.member)
-    if (!mId) continue
-    const list = subsByMember.get(mId) || []
-    list.push({
-      id: Number(s.id),
-      financialYear: s.financialYear,
-      amountPaid: Number(s.amountPaid) || 0,
-      receiptNo: s.receiptNo || null,
-      paidAt: s.paidAt || null,
-      paymentMode: s.paymentMode || 'CASH',
-      notes: s.notes || null,
-    })
-    subsByMember.set(mId, list)
-  }
+  const handlerOptions = usersRes.docs
+    .filter((u) => hasAnyRole(u, ['member_manager']))
+    .map((u) => ({
+      id: Number(u.id),
+      name: u.name,
+      phone: u.phone || null,
+      email: u.email || null,
+    }))
 
-  for (const list of subsByMember.values()) {
-    list.sort((a, b) => compareFinancialYearCodesDesc(a.financialYear, b.financialYear))
-  }
-
-  const memberRows: MemberRow[] = membersRes.docs.map((m) => {
-    const handlerObj =
-      typeof m.handler === 'object' && m.handler !== null ? (m.handler as User) : null
-    return {
-      id: Number(m.id),
-      memberCode: m.memberCode || null,
-      refNo: m.refNo || null,
-      title: m.title || null,
-      firstName: m.firstName || m.fullName,
-      surname: m.surname || null,
-      fullName: m.fullName,
-      subscriptionAmount: Number(m.subscriptionAmount) || 0,
-      handlerId: handlerObj ? Number(handlerObj.id) : m.handler ? Number(m.handler) : null,
-      handlerName: handlerObj?.name || null,
-      phone: m.phone || null,
-      email: m.email || null,
-      dob: m.dob ? String(m.dob).slice(0, 10) : null,
-      address: m.address || null,
-      youth: Boolean(m.youth),
-      isInactive: Boolean(m.isInactive),
-      subsStatus: m.subsStatus,
-      subsPaidUntil: m.subsPaidUntil || null,
-      subscriptions: subsByMember.get(Number(m.id)) || [],
-    }
-  })
-
-  const handlerOptions = usersRes.docs.map((u) => ({
-    id: Number(u.id),
-    name: u.name,
-  }))
+  const totalMembersCount = totalCountRes ? totalCountRes.totalDocs : initialPage.stats.total
 
   return (
-    <main className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 lg:max-w-5xl pb-20">
+    <main className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 lg:max-w-5xl pb-24">
       <MembersClient
-        initialMembers={memberRows}
+        initialPage={initialPage}
         handlers={handlerOptions}
         currentFyCode={currentFy.code}
         canManage={canManageMembers(user)}
+        whatsappRemindersEnabled={Boolean(portalSettings?.enableWhatsappSubsReminders)}
+        initialScopedToOwn={scopeToOwnHandler}
+        totalMembersCount={totalMembersCount}
+        currentUser={{
+          id: Number(user.id),
+          name: user.name,
+          phone: user.phone || null,
+          email: user.email || null,
+        }}
       />
     </main>
   )

@@ -79,7 +79,7 @@ export async function GET(request: Request) {
       { header: 'Address', key: 'address', width: 32 },
       ...fyList.flatMap((fy) => [
         { header: fy, key: `fy_${fy}`, width: 11 },
-        { header: `${fy} Rt No`, key: `rt_${fy}`, width: 12 },
+        { header: `${fy}`, key: `rt_${fy}`, width: 12 },
       ]),
     ]
 

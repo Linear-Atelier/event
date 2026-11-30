@@ -198,8 +198,12 @@ export interface Config {
     defaultIDType: number;
   };
   fallbackLocale: null;
-  globals: {};
-  globalsSelect: {};
+  globals: {
+    'portal-settings': PortalSetting;
+  };
+  globalsSelect: {
+    'portal-settings': PortalSettingsSelect<false> | PortalSettingsSelect<true>;
+  };
   locale: null;
   widgets: {
     welcome: WelcomeWidget;
@@ -300,6 +304,10 @@ export interface Member {
   firstName?: string | null;
   surname?: string | null;
   /**
+   * Optional pet name / commonly known name.
+   */
+  nickname?: string | null;
+  /**
    * Auto-populated from Name + Surname.
    */
   fullName: string;
@@ -314,11 +322,17 @@ export interface Member {
   dob?: string | null;
   address?: string | null;
   /**
+   * Optional April–March FY code (e.g. FY20-21). Defaults to earliest paid subscription if blank.
+   */
+  joinedFy?: string | null;
+  /**
    * Overrides automatic FY status (e.g. left branch or deceased).
    */
   isInactive?: boolean | null;
   subsStatus: 'active' | 'arrears' | 'inactive';
   subsPaidUntil?: string | null;
+  lastReminderSentAt?: string | null;
+  lastReminderChannel?: string | null;
   createdBy?: {
     relationTo: 'users';
     value: number | User;
@@ -344,7 +358,7 @@ export interface MemberSubscription {
   amountPaid: number;
   receiptNo?: string | null;
   paidAt?: string | null;
-  paymentMode?: ('CASH' | 'UPI' | 'BANK_TRANSFER' | 'LEGACY') | null;
+  paymentMode?: ('CASH' | 'UPI' | 'BANK_TRANSFER' | 'LEGACY' | 'WAIVED') | null;
   notes?: string | null;
   recordedBy?: (number | null) | User;
   createdBy?: {
@@ -880,6 +894,7 @@ export interface MembersSelect<T extends boolean = true> {
   title?: T;
   firstName?: T;
   surname?: T;
+  nickname?: T;
   fullName?: T;
   youth?: T;
   subscriptionAmount?: T;
@@ -888,9 +903,12 @@ export interface MembersSelect<T extends boolean = true> {
   email?: T;
   dob?: T;
   address?: T;
+  joinedFy?: T;
   isInactive?: T;
   subsStatus?: T;
   subsPaidUntil?: T;
+  lastReminderSentAt?: T;
+  lastReminderChannel?: T;
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;
@@ -1190,6 +1208,44 @@ export interface PayloadLlmInstructionsSelect<T extends boolean = true> {
   updatedBy?: T;
   updatedAt?: T;
   createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "portal-settings".
+ */
+export interface PortalSetting {
+  id: number;
+  /**
+   * When enabled, Member Managers can send subscription arrears reminders via WhatsApp (both direct wa.me and Meta Cloud API template). Disabled by default until approved.
+   */
+  enableWhatsappSubsReminders?: boolean | null;
+  /**
+   * Meta WhatsApp Business Cloud API Utility template name (if configured alongside WHATSAPP_ACCESS_TOKEN).
+   */
+  whatsappSubsTemplateName?: string | null;
+  createdBy?: {
+    relationTo: 'users';
+    value: number | User;
+  } | null;
+  updatedBy?: {
+    relationTo: 'users';
+    value: number | User;
+  } | null;
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "portal-settings_select".
+ */
+export interface PortalSettingsSelect<T extends boolean = true> {
+  enableWhatsappSubsReminders?: T;
+  whatsappSubsTemplateName?: T;
+  createdBy?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  globalType?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

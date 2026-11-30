@@ -231,7 +231,7 @@ export function BookingDeskClient({
   // Debounced member search on Holder Name
   useEffect(() => {
     const q = holderName.trim()
-    if (!holderFocused || selectedMember || q.length < 2) return
+    if (!holderFocused || selectedMember || (q.length < 2 && !/^\d+$/.test(q))) return
 
     let cancelled = false
     const timer = setTimeout(async () => {
@@ -255,7 +255,11 @@ export function BookingDeskClient({
   }, [holderName, holderFocused, selectedMember])
 
   const visibleMemberResults =
-    holderFocused && !selectedMember && holderName.trim().length >= 2 ? memberResults : []
+    holderFocused &&
+      !selectedMember &&
+      (holderName.trim().length >= 2 || /^\d+$/.test(holderName.trim()))
+      ? memberResults
+      : []
 
   function selectMember(m: MemberResult) {
     setSelectedMember(m)
@@ -434,7 +438,12 @@ export function BookingDeskClient({
     : false
 
   useEffect(() => {
-    if (!activePaxKey || activePaxHasLinkedMember || activePaxQuery.length < 2) return
+    if (
+      !activePaxKey ||
+      activePaxHasLinkedMember ||
+      (activePaxQuery.length < 2 && !/^\d+$/.test(activePaxQuery))
+    )
+      return
 
     let cancelled = false
     const timer = setTimeout(async () => {
@@ -799,434 +808,437 @@ export function BookingDeskClient({
         </Card>
       ) : (
         <form onSubmit={handleCreateBooking} className="grid gap-5 lg:grid-cols-5">
-        {/* Left Columns: Step 1 (Tickets) & Step 2 (Tables) */}
-        <div className="space-y-5 lg:col-span-3">
-          {/* STEP 1: SELECT TICKETS */}
-          {/* <Card> */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-lg font-extrabold text-neutral-950">
-              <Ticket className="h-5 w-5 text-neutral-700" />
-              1. Select Tickets
-            </h2>
-            {defaultPhaseName && <StatusBadge tone="neutral">{defaultPhaseName}</StatusBadge>}
-          </div>
+          {/* Left Columns: Step 1 (Tickets) & Step 2 (Tables) */}
+          <div className="space-y-5 lg:col-span-3">
+            {/* STEP 1: SELECT TICKETS */}
+            {/* <Card> */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-lg font-extrabold text-neutral-950">
+                <Ticket className="h-5 w-5 text-neutral-700" />
+                1. Select Tickets
+              </h2>
+              {defaultPhaseName && <StatusBadge tone="neutral">{defaultPhaseName}</StatusBadge>}
+            </div>
 
-          {loadingMeta ? (
-            <p className="mt-4 text-sm font-medium text-neutral-600">Loading tickets…</p>
-          ) : groupedTicketPhases.length === 0 ? (
-            <p className="mt-4 text-sm font-semibold text-amber-800">
-              No active ticket phases configured for this event.
-            </p>
-          ) : (
-            <div className="mt-4 space-y-5">
-              {groupedTicketPhases.map((group) => (
-                <div key={group.key}>
-                  <h3 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-neutral-600">
-                    {group.title}
-                  </h3>
+            {loadingMeta ? (
+              <p className="mt-4 text-sm font-medium text-neutral-600">Loading tickets…</p>
+            ) : groupedTicketPhases.length === 0 ? (
+              <p className="mt-4 text-sm font-semibold text-amber-800">
+                No active ticket phases configured for this event.
+              </p>
+            ) : (
+              <div className="mt-4 space-y-5">
+                {groupedTicketPhases.map((group) => (
+                  <div key={group.key}>
+                    <h3 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-neutral-600">
+                      {group.title}
+                    </h3>
 
-                  <div className="divide-y divide-neutral-200 overflow-hidden rounded-2xl border border-neutral-200">
-                    {group.items.map((p) => {
-                      const qty = quantities[p.id] || 0
-                      const displayName = formatTicketDisplayName(p.ticketTypeName)
-                      const showRowPhase =
-                        Boolean(defaultPhaseName) && p.phaseName !== defaultPhaseName
-                      const lineSubtotal = qty * p.price
+                    <div className="divide-y divide-neutral-200 overflow-hidden rounded-2xl border border-neutral-200">
+                      {group.items.map((p) => {
+                        const qty = quantities[p.id] || 0
+                        const displayName = formatTicketDisplayName(p.ticketTypeName)
+                        const showRowPhase =
+                          Boolean(defaultPhaseName) && p.phaseName !== defaultPhaseName
+                        const lineSubtotal = qty * p.price
 
-                      return (
-                        <div
-                          key={p.id}
-                          className={`p-4 transition ${qty > 0
-                            ? 'bg-neutral-50 shadow-[inset_4px_0_0_0_#0a0a0a]'
-                            : 'bg-white'
-                            }`}
-                        >
-                          {/* Ticket Info + 48px Touch Stepper */}
-                          <div className="flex items-center justify-between gap-3">
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-base font-extrabold text-neutral-950">
-                                  {displayName}
-                                </span>
-                                <StatusBadge tone="neutral">
-                                  {p.paxMultiplier} {p.paxMultiplier === 1 ? 'guest' : 'guests'}
-                                </StatusBadge>
-                                {showRowPhase && (
-                                  <StatusBadge tone="neutral">{p.phaseName}</StatusBadge>
-                                )}
-                              </div>
-                              <div className="mt-1 flex items-baseline gap-2 tabular-nums">
-                                <span className="text-base font-bold text-neutral-900">
-                                  ₹{p.price.toLocaleString('en-IN')}
-                                </span>
-                                {qty > 1 && (
-                                  <span className="text-sm font-semibold text-neutral-600">
-                                    · Subtotal ₹{lineSubtotal.toLocaleString('en-IN')}
+                        return (
+                          <div
+                            key={p.id}
+                            className={`p-4 transition ${qty > 0
+                              ? 'bg-neutral-50 shadow-[inset_4px_0_0_0_#0a0a0a]'
+                              : 'bg-white'
+                              }`}
+                          >
+                            {/* Ticket Info + 48px Touch Stepper */}
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-base font-extrabold text-neutral-950">
+                                    {displayName}
                                   </span>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="shrink-0">
-                              {qty === 0 ? (
-                                <button
-                                  type="button"
-                                  onClick={() => adjustQty(p.id, 1)}
-                                  aria-label={`Add ${p.ticketTypeName} ticket`}
-                                  className="inline-flex h-12 items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-4 text-base font-bold text-neutral-950 transition hover:bg-neutral-100 active:bg-neutral-200"
-                                >
-                                  <Plus className="h-5 w-5" />
-                                  <span>Add</span>
-                                </button>
-                              ) : (
-                                <div className="inline-flex h-12 items-center rounded-xl bg-neutral-900 text-white">
-                                  <button
-                                    type="button"
-                                    onClick={() => adjustQty(p.id, -1)}
-                                    aria-label={`Decrease ${p.ticketTypeName} tickets`}
-                                    className="flex h-12 w-12 items-center justify-center rounded-l-xl transition hover:bg-neutral-800 active:bg-neutral-700"
-                                  >
-                                    <Minus className="h-5 w-5" />
-                                  </button>
-                                  <span className="min-w-[2.5ch] px-1 text-center text-lg font-extrabold tabular-nums">
-                                    {qty}
+                                  <StatusBadge tone="neutral">
+                                    {p.paxMultiplier} {p.paxMultiplier === 1 ? 'guest' : 'guests'}
+                                  </StatusBadge>
+                                  {showRowPhase && (
+                                    <StatusBadge tone="neutral">{p.phaseName}</StatusBadge>
+                                  )}
+                                </div>
+                                <div className="mt-1 flex items-baseline gap-2 tabular-nums">
+                                  <span className="text-base font-bold text-neutral-900">
+                                    ₹{p.price.toLocaleString('en-IN')}
                                   </span>
+                                  {qty > 1 && (
+                                    <span className="text-sm font-semibold text-neutral-600">
+                                      · Subtotal ₹{lineSubtotal.toLocaleString('en-IN')}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="shrink-0">
+                                {qty === 0 ? (
                                   <button
                                     type="button"
                                     onClick={() => adjustQty(p.id, 1)}
-                                    aria-label={`Increase ${p.ticketTypeName} tickets`}
-                                    className="flex h-12 w-12 items-center justify-center rounded-r-xl transition hover:bg-neutral-800 active:bg-neutral-700"
+                                    aria-label={`Add ${p.ticketTypeName} ticket`}
+                                    className="inline-flex h-12 items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-4 text-base font-bold text-neutral-950 transition hover:bg-neutral-100 active:bg-neutral-200"
                                   >
                                     <Plus className="h-5 w-5" />
+                                    <span>Add</span>
                                   </button>
-                                </div>
-                              )}
+                                ) : (
+                                  <div className="inline-flex h-12 items-center rounded-xl bg-neutral-900 text-white">
+                                    <button
+                                      type="button"
+                                      onClick={() => adjustQty(p.id, -1)}
+                                      aria-label={`Decrease ${p.ticketTypeName} tickets`}
+                                      className="flex h-12 w-12 items-center justify-center rounded-l-xl transition hover:bg-neutral-800 active:bg-neutral-700"
+                                    >
+                                      <Minus className="h-5 w-5" />
+                                    </button>
+                                    <span className="min-w-[2.5ch] px-1 text-center text-lg font-extrabold tabular-nums">
+                                      {qty}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => adjustQty(p.id, 1)}
+                                      aria-label={`Increase ${p.ticketTypeName} tickets`}
+                                      className="flex h-12 w-12 items-center justify-center rounded-r-xl transition hover:bg-neutral-800 active:bg-neutral-700"
+                                    >
+                                      <Plus className="h-5 w-5" />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                          </div>
 
-                          {/* Inline Guest / Member Inputs */}
-                          {qty > 0 && (
-                            <div className="mt-4 space-y-4 border-t border-dashed border-neutral-300 pt-4">
-                              {Array.from({ length: qty }).map((_, tIdx) => (
-                                <div
-                                  key={`${p.id}-inst-${tIdx}`}
-                                  className="border-b border-neutral-200 pb-4 last:border-b-0 last:pb-0"
-                                >
-                                  {qty > 1 && (
-                                    <div className="mb-2 text-xs font-bold uppercase tracking-wider text-neutral-600">
-                                      {p.ticketTypeName} #{tIdx + 1}
-                                    </div>
-                                  )}
+                            {/* Inline Guest / Member Inputs */}
+                            {qty > 0 && (
+                              <div className="mt-4 space-y-4 border-t border-dashed border-neutral-300 pt-4">
+                                {Array.from({ length: qty }).map((_, tIdx) => (
+                                  <div
+                                    key={`${p.id}-inst-${tIdx}`}
+                                    className="border-b border-neutral-200 pb-4 last:border-b-0 last:pb-0"
+                                  >
+                                    {qty > 1 && (
+                                      <div className="mb-2 text-xs font-bold uppercase tracking-wider text-neutral-600">
+                                        {p.ticketTypeName} #{tIdx + 1}
+                                      </div>
+                                    )}
 
-                                  <div className="grid gap-3 sm:grid-cols-2">
-                                    {Array.from({ length: p.paxMultiplier }).map((__, pIdx) => {
-                                      const paxKey = `${p.id}-${tIdx}-${pIdx}`
-                                      const entry = getPaxEntry(paxKey)
-                                      const isFocused = activePaxKey === paxKey
-                                      const dupError = slotDuplicateErrors.get(paxKey)
-                                      const requiresMember = Boolean(p.memberOnly)
-                                      const label = requiresMember
-                                        ? p.paxMultiplier > 1
-                                          ? pIdx === 0
-                                            ? 'Member (Guest 1) *'
-                                            : `Spouse / Partner (Guest ${pIdx + 1}) *`
-                                          : 'Member *'
-                                        : p.paxMultiplier > 1
-                                          ? `Guest ${pIdx + 1} Name *`
-                                          : 'Guest Name *'
+                                    <div className="grid gap-3 sm:grid-cols-2">
+                                      {Array.from({ length: p.paxMultiplier }).map((__, pIdx) => {
+                                        const paxKey = `${p.id}-${tIdx}-${pIdx}`
+                                        const entry = getPaxEntry(paxKey)
+                                        const isFocused = activePaxKey === paxKey
+                                        const dupError = slotDuplicateErrors.get(paxKey)
+                                        const requiresMember = Boolean(p.memberOnly)
+                                        const label = requiresMember
+                                          ? p.paxMultiplier > 1
+                                            ? pIdx === 0
+                                              ? 'Member (Guest 1) *'
+                                              : `Spouse / Partner (Guest ${pIdx + 1}) *`
+                                            : 'Member *'
+                                          : p.paxMultiplier > 1
+                                            ? `Guest ${pIdx + 1} Name *`
+                                            : 'Guest Name *'
 
-                                      return (
-                                        <div key={paxKey} className="relative">
-                                          <div className="mb-1.5 flex items-center justify-between gap-2">
-                                            <label className="text-sm font-bold text-neutral-800">
-                                              {label}
-                                            </label>
-                                            {!requiresMember && entry.memberId && (
-                                              <StatusBadge tone={subsBadgeTone(entry.subsStatus)}>
-                                                {entry.memberCode} · {entry.subsStatus}
-                                              </StatusBadge>
-                                            )}
-                                          </div>
-
-                                          {requiresMember && entry.memberId ? (
-                                            <div className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2">
-                                              <div className="min-w-0">
-                                                <div className="truncate text-base font-bold text-neutral-950">
-                                                  {entry.name}
-                                                </div>
-                                                <div className="mt-0.5 flex items-center gap-2 text-xs font-bold">
-                                                  <span className="text-neutral-700">
-                                                    {entry.memberCode}
-                                                  </span>
-                                                  <StatusBadge
-                                                    tone={subsBadgeTone(entry.subsStatus)}
-                                                  >
-                                                    {entry.subsStatus}
-                                                  </StatusBadge>
-                                                </div>
-                                              </div>
-                                              <button
-                                                type="button"
-                                                onClick={() => clearPaxMemberLink(paxKey, true)}
-                                                aria-label="Change member"
-                                                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-neutral-300 bg-white text-neutral-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
-                                              >
-                                                <X className="h-5 w-5" />
-                                              </button>
-                                            </div>
-                                          ) : (
-                                            <>
-                                              <div className="relative">
-                                                <Search className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-neutral-500" />
-                                                <TextInput
-                                                  type="text"
-                                                  required
-                                                  value={entry.name}
-                                                  onFocus={() => setActivePaxKey(paxKey)}
-                                                  onBlur={() =>
-                                                    setTimeout(
-                                                      () =>
-                                                        setActivePaxKey((curr) =>
-                                                          curr === paxKey ? null : curr,
-                                                        ),
-                                                      180,
-                                                    )
-                                                  }
-                                                  onChange={(e) =>
-                                                    updatePaxName(paxKey, e.target.value)
-                                                  }
-                                                  placeholder={
-                                                    requiresMember
-                                                      ? 'Search member name or phone…'
-                                                      : 'Enter guest name or search member…'
-                                                  }
-                                                  className={`pl-11 pr-11 ${dupError
-                                                    ? 'border-rose-400 bg-rose-50'
-                                                    : requiresMember && !entry.memberId
-                                                      ? 'border-amber-400 bg-amber-50/40'
-                                                      : !entry.name.trim()
-                                                        ? 'border-amber-400'
-                                                        : ''
-                                                    }`}
-                                                />
-                                                {entry.memberId && !requiresMember && (
-                                                  <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                      clearPaxMemberLink(paxKey, false)
-                                                    }
-                                                    aria-label="Unlink member"
-                                                    className="absolute right-1.5 top-1.5 flex h-9 w-9 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100 hover:text-rose-700"
-                                                  >
-                                                    <X className="h-4 w-4" />
-                                                  </button>
-                                                )}
-                                                {isFocused && searchingPax && (
-                                                  <Loader2 className="absolute right-3.5 top-3.5 h-5 w-5 animate-spin text-neutral-500" />
-                                                )}
-                                              </div>
-
-                                              {dupError && (
-                                                <p className="mt-1.5 text-sm font-bold text-rose-700">
-                                                  {dupError}
-                                                </p>
+                                        return (
+                                          <div key={paxKey} className="relative">
+                                            <div className="mb-1.5 flex items-center justify-between gap-2">
+                                              <label className="text-sm font-bold text-neutral-800">
+                                                {label}
+                                              </label>
+                                              {!requiresMember && entry.memberId && (
+                                                <StatusBadge tone={subsBadgeTone(entry.subsStatus)}>
+                                                  {entry.memberCode} · {entry.subsStatus}
+                                                </StatusBadge>
                                               )}
+                                            </div>
 
-                                              {!dupError &&
-                                                requiresMember &&
-                                                entry.name.trim().length > 0 &&
-                                                !entry.memberId && (
-                                                  <p className="mt-1.5 text-sm font-semibold text-amber-800">
-                                                    Tap a member from the list below to select
+                                            {requiresMember && entry.memberId ? (
+                                              <div className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2">
+                                                <div className="min-w-0">
+                                                  <div className="truncate text-base font-bold text-neutral-950">
+                                                    {entry.name}
+                                                  </div>
+                                                  <div className="mt-0.5 flex items-center gap-2 text-xs font-bold">
+                                                    <span className="text-neutral-700">
+                                                      {entry.memberCode}
+                                                    </span>
+                                                    <StatusBadge
+                                                      tone={subsBadgeTone(entry.subsStatus)}
+                                                    >
+                                                      {entry.subsStatus}
+                                                    </StatusBadge>
+                                                  </div>
+                                                </div>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => clearPaxMemberLink(paxKey, true)}
+                                                  aria-label="Change member"
+                                                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-neutral-300 bg-white text-neutral-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+                                                >
+                                                  <X className="h-5 w-5" />
+                                                </button>
+                                              </div>
+                                            ) : (
+                                              <>
+                                                <div className="relative">
+                                                  <Search className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-neutral-500" />
+                                                  <TextInput
+                                                    type="text"
+                                                    required
+                                                    value={entry.name}
+                                                    onFocus={() => setActivePaxKey(paxKey)}
+                                                    onBlur={() =>
+                                                      setTimeout(
+                                                        () =>
+                                                          setActivePaxKey((curr) =>
+                                                            curr === paxKey ? null : curr,
+                                                          ),
+                                                        180,
+                                                      )
+                                                    }
+                                                    onChange={(e) =>
+                                                      updatePaxName(paxKey, e.target.value)
+                                                    }
+                                                    placeholder={
+                                                      requiresMember
+                                                        ? 'Search member name or phone…'
+                                                        : 'Enter guest name or search member…'
+                                                    }
+                                                    className={`pl-11 pr-11 ${dupError
+                                                      ? 'border-rose-400 bg-rose-50'
+                                                      : requiresMember && !entry.memberId
+                                                        ? 'border-amber-400 bg-amber-50/40'
+                                                        : !entry.name.trim()
+                                                          ? 'border-amber-400'
+                                                          : ''
+                                                      }`}
+                                                  />
+                                                  {entry.memberId && !requiresMember && (
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        clearPaxMemberLink(paxKey, false)
+                                                      }
+                                                      aria-label="Unlink member"
+                                                      className="absolute right-1.5 top-1.5 flex h-9 w-9 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100 hover:text-rose-700"
+                                                    >
+                                                      <X className="h-4 w-4" />
+                                                    </button>
+                                                  )}
+                                                  {isFocused && searchingPax && (
+                                                    <Loader2 className="absolute right-3.5 top-3.5 h-5 w-5 animate-spin text-neutral-500" />
+                                                  )}
+                                                </div>
+
+                                                {dupError && (
+                                                  <p className="mt-1.5 text-sm font-bold text-rose-700">
+                                                    {dupError}
                                                   </p>
                                                 )}
 
-                                              {isFocused &&
-                                                !entry.memberId &&
-                                                visiblePaxMemberResults.length > 0 && (
-                                                  <div className="absolute z-30 mt-1.5 max-h-60 w-full overflow-y-auto rounded-xl border border-neutral-300 bg-white shadow-xl">
-                                                    {visiblePaxMemberResults.map((m) => {
-                                                      const bookedCode = bookedByMemberId.get(
-                                                        m.id,
-                                                      )
-                                                      const usedElsewhereInForm =
-                                                        expandedTicketGroups.some((g) =>
-                                                          g.paxKeys.some(
-                                                            (k) =>
-                                                              k !== paxKey &&
-                                                              getPaxEntry(k).memberId === m.id,
-                                                          ),
+                                                {!dupError &&
+                                                  requiresMember &&
+                                                  entry.name.trim().length > 0 &&
+                                                  !entry.memberId && (
+                                                    <p className="mt-1.5 text-sm font-semibold text-amber-800">
+                                                      Tap a member from the list below to select
+                                                    </p>
+                                                  )}
+
+                                                {isFocused &&
+                                                  !entry.memberId &&
+                                                  visiblePaxMemberResults.length > 0 && (
+                                                    <div className="absolute z-30 mt-1.5 max-h-60 w-full overflow-y-auto rounded-xl border border-neutral-300 bg-white shadow-xl">
+                                                      {visiblePaxMemberResults.map((m) => {
+                                                        const bookedCode = bookedByMemberId.get(
+                                                          m.id,
                                                         )
-                                                      const subsBlocked =
-                                                        requiresMember &&
-                                                        m.subsStatus !== 'active'
-                                                      const canSelect =
-                                                        !subsBlocked &&
-                                                        !bookedCode &&
-                                                        !usedElsewhereInForm
-                                                      const blockedReason = bookedCode
-                                                        ? `Booked on ${bookedCode}`
-                                                        : usedElsewhereInForm
-                                                          ? 'Already selected'
-                                                          : subsBlocked
-                                                            ? 'Active subs required'
-                                                            : null
+                                                        const usedElsewhereInForm =
+                                                          expandedTicketGroups.some((g) =>
+                                                            g.paxKeys.some(
+                                                              (k) =>
+                                                                k !== paxKey &&
+                                                                getPaxEntry(k).memberId === m.id,
+                                                            ),
+                                                          )
+                                                        const subsBlocked =
+                                                          requiresMember &&
+                                                          m.subsStatus !== 'active'
+                                                        const canSelect =
+                                                          !subsBlocked &&
+                                                          !bookedCode &&
+                                                          !usedElsewhereInForm
+                                                        const blockedReason = bookedCode
+                                                          ? `Booked on ${bookedCode}`
+                                                          : usedElsewhereInForm
+                                                            ? 'Already selected'
+                                                            : subsBlocked
+                                                              ? 'Active subs required'
+                                                              : null
 
-                                                      return (
-                                                        <button
-                                                          key={m.id}
-                                                          type="button"
-                                                          disabled={!canSelect}
-                                                          onMouseDown={(e) => {
-                                                            e.preventDefault()
-                                                            if (canSelect)
-                                                              selectPaxMember(
-                                                                paxKey,
-                                                                m,
-                                                                requiresMember,
-                                                              )
-                                                          }}
-                                                          className={`flex min-h-14 w-full items-center justify-between gap-2 border-b border-neutral-200 px-3.5 py-2.5 text-left last:border-b-0 ${canSelect
-                                                            ? 'hover:bg-neutral-100'
-                                                            : 'cursor-not-allowed bg-neutral-50 opacity-60'
-                                                            }`}
-                                                        >
-                                                          <div className="min-w-0">
-                                                            <div className="text-sm font-bold text-neutral-950">
-                                                              {m.fullName} ({m.memberCode})
-                                                            </div>
-                                                            <div className="text-xs font-medium text-neutral-600">
-                                                              {m.phone}
-                                                              {blockedReason && (
-                                                                <span className="ml-1.5 font-bold text-rose-700">
-                                                                  · {blockedReason}
-                                                                </span>
-                                                              )}
-                                                            </div>
-                                                          </div>
-                                                          <StatusBadge
-                                                            tone={subsBadgeTone(m.subsStatus)}
+                                                        return (
+                                                          <button
+                                                            key={m.id}
+                                                            type="button"
+                                                            disabled={!canSelect}
+                                                            onMouseDown={(e) => {
+                                                              e.preventDefault()
+                                                              if (canSelect)
+                                                                selectPaxMember(
+                                                                  paxKey,
+                                                                  m,
+                                                                  requiresMember,
+                                                                )
+                                                            }}
+                                                            className={`flex min-h-14 w-full items-center justify-between gap-2 border-b border-neutral-200 px-3.5 py-2.5 text-left last:border-b-0 ${canSelect
+                                                              ? 'hover:bg-neutral-100'
+                                                              : 'cursor-not-allowed bg-neutral-50 opacity-60'
+                                                              }`}
                                                           >
-                                                            {m.subsStatus}
-                                                          </StatusBadge>
-                                                        </button>
-                                                      )
-                                                    })}
-                                                  </div>
-                                                )}
-                                            </>
-                                          )}
-                                        </div>
-                                      )
-                                    })}
+                                                            <div className="min-w-0">
+                                                              <div className="text-sm font-bold text-neutral-950">
+                                                                {m.fullName}{' '}
+                                                                <span className="font-semibold text-neutral-600">
+                                                                  ({m.refNo ? `REF #${m.refNo}` : m.memberCode})
+                                                                </span>
+                                                              </div>
+                                                              <div className="text-xs font-medium text-neutral-600">
+                                                                {m.phone || 'No phone on file'}
+                                                                {blockedReason && (
+                                                                  <span className="ml-1.5 font-bold text-rose-700">
+                                                                    · {blockedReason}
+                                                                  </span>
+                                                                )}
+                                                              </div>
+                                                            </div>
+                                                            <StatusBadge
+                                                              tone={subsBadgeTone(m.subsStatus)}
+                                                            >
+                                                              {m.subsStatus}
+                                                            </StatusBadge>
+                                                          </button>
+                                                        )
+                                                      })}
+                                                    </div>
+                                                  )}
+                                              </>
+                                            )}
+                                          </div>
+                                        )
+                                      })}
+                                    </div>
                                   </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )
-                    })}
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-          {/* </Card> */}
-
-          {/* STEP 2: TABLE SELECTION */}
-          {/* <Card> */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-lg font-extrabold text-neutral-950">
-              <Users className="h-5 w-5 text-neutral-700" />
-              2. Select Tables (Optional)
-            </h2>
-            {selectedTables.length > 0 && (
-              <StatusBadge tone="dark">
-                {selectedTables.length} {selectedTables.length === 1 ? 'table' : 'tables'} selected
-              </StatusBadge>
+                ))}
+              </div>
             )}
-          </div>
+            {/* </Card> */}
 
-          {loadingMeta ? (
-            <p className="mt-4 text-sm font-medium text-neutral-600">Loading tables…</p>
-          ) : tables.length === 0 ? (
-            <div className="mt-4 rounded-xl border border-dashed border-neutral-300 bg-neutral-50 px-4 py-6 text-center">
-              <p className="text-sm font-bold text-neutral-800">
-                No tables configured for this event
-              </p>
-              <p className="mt-1 text-sm text-neutral-600">
-                You can confirm this booking now and assign tables later.
-              </p>
+            {/* STEP 2: TABLE SELECTION */}
+            {/* <Card> */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-lg font-extrabold text-neutral-950">
+                <Users className="h-5 w-5 text-neutral-700" />
+                2. Select Tables (Optional)
+              </h2>
+              {selectedTables.length > 0 && (
+                <StatusBadge tone="dark">
+                  {selectedTables.length} {selectedTables.length === 1 ? 'table' : 'tables'} selected
+                </StatusBadge>
+              )}
             </div>
-          ) : (
-            <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-              {[...tables]
-                .sort((a, b) => Number(a.isReserved) - Number(b.isReserved))
-                .map((t) => {
-                  const isSelected = selectedTables.includes(t.tableLabel)
-                  return (
-                    <button
-                      key={t.tableLabel}
-                      type="button"
-                      disabled={t.isReserved}
-                      onClick={() => toggleTableSelection(t.tableLabel)}
-                      className={`flex min-h-16 flex-col items-start justify-between rounded-xl border p-3.5 text-left transition ${t.isReserved
-                        ? 'cursor-not-allowed border-neutral-200 bg-neutral-100 text-neutral-500'
-                        : isSelected
-                          ? 'border-2 border-neutral-950 bg-neutral-900 text-white'
-                          : 'border-neutral-300 bg-white text-neutral-950 hover:border-neutral-500'
-                        }`}
-                    >
-                      <div className="flex w-full items-center justify-between gap-1">
-                        <span className="text-base font-extrabold">{t.tableLabel}</span>
-                        {(t.price || 0) > 0 && (
-                          <span
-                            className={`rounded-md px-1.5 py-0.5 text-xs font-bold tabular-nums ${t.isReserved
-                              ? 'bg-neutral-200 text-neutral-600'
-                              : isSelected
-                                ? 'bg-white/20 text-emerald-300'
-                                : 'bg-neutral-100 text-neutral-900'
-                              }`}
-                          >
-                            +₹{Number(t.price).toLocaleString('en-IN')}
-                          </span>
-                        )}
-                      </div>
-                      <div
-                        className={`mt-1 text-xs font-medium ${isSelected ? 'text-neutral-300' : 'text-neutral-600'
+
+            {loadingMeta ? (
+              <p className="mt-4 text-sm font-medium text-neutral-600">Loading tables…</p>
+            ) : tables.length === 0 ? (
+              <div className="mt-4 rounded-xl border border-dashed border-neutral-300 bg-neutral-50 px-4 py-6 text-center">
+                <p className="text-sm font-bold text-neutral-800">
+                  No tables configured for this event
+                </p>
+                <p className="mt-1 text-sm text-neutral-600">
+                  You can confirm this booking now and assign tables later.
+                </p>
+              </div>
+            ) : (
+              <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {[...tables]
+                  .sort((a, b) => Number(a.isReserved) - Number(b.isReserved))
+                  .map((t) => {
+                    const isSelected = selectedTables.includes(t.tableLabel)
+                    return (
+                      <button
+                        key={t.tableLabel}
+                        type="button"
+                        disabled={t.isReserved}
+                        onClick={() => toggleTableSelection(t.tableLabel)}
+                        className={`flex min-h-16 flex-col items-start justify-between rounded-xl border p-3.5 text-left transition ${t.isReserved
+                          ? 'cursor-not-allowed border-neutral-200 bg-neutral-100 text-neutral-500'
+                          : isSelected
+                            ? 'border-2 border-neutral-950 bg-neutral-900 text-white'
+                            : 'border-neutral-300 bg-white text-neutral-950 hover:border-neutral-500'
                           }`}
                       >
-                        {t.tableTypeName}
-                      </div>
-                      <div className="mt-1.5 text-xs font-bold">
-                        {t.isReserved ? (
-                          <span className="text-rose-700">
-                            Reserved
-                          </span>
-                        ) : isSelected ? (
-                          <span className="text-emerald-300">✓ Selected</span>
-                        ) : (
-                          <span className="text-emerald-700">Available</span>
-                        )}
-                      </div>
-                    </button>
-                  )
-                })}
-            </div>
-          )}
-          {/* </Card> */}
-        </div>
+                        <div className="flex w-full items-center justify-between gap-1">
+                          <span className="text-base font-extrabold">{t.tableLabel}</span>
+                          {(t.price || 0) > 0 && (
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 text-xs font-bold tabular-nums ${t.isReserved
+                                ? 'bg-neutral-200 text-neutral-600'
+                                : isSelected
+                                  ? 'bg-white/20 text-emerald-300'
+                                  : 'bg-neutral-100 text-neutral-900'
+                                }`}
+                            >
+                              +₹{Number(t.price).toLocaleString('en-IN')}
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          className={`mt-1 text-xs font-medium ${isSelected ? 'text-neutral-300' : 'text-neutral-600'
+                            }`}
+                        >
+                          {t.tableTypeName}
+                        </div>
+                        <div className="mt-1.5 text-xs font-bold">
+                          {t.isReserved ? (
+                            <span className="text-rose-700">
+                              Reserved
+                            </span>
+                          ) : isSelected ? (
+                            <span className="text-emerald-300">✓ Selected</span>
+                          ) : (
+                            <span className="text-emerald-700">Available</span>
+                          )}
+                        </div>
+                      </button>
+                    )
+                  })}
+              </div>
+            )}
+            {/* </Card> */}
+          </div>
 
-        {/* Right Column: STEP 3 (Contact & Payment — High-Contrast Dark Card) */}
-        <div className="lg:col-span-2">
-          <div className="rounded-2xl border border-neutral-800 bg-neutral-950 p-4 text-white sm:p-5 lg:sticky lg:top-20">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-lg font-extrabold text-white">
-                <UserCheck className="h-5 w-5 text-neutral-300" />
-                3. Contact &amp; Payment
-              </h2>
-              {selectedMember && (
+          {/* Right Column: STEP 3 (Contact & Payment — High-Contrast Dark Card) */}
+          <div className="lg:col-span-2">
+            <div className="rounded-2xl border border-neutral-800 bg-neutral-950 p-4 text-white sm:p-5 lg:sticky lg:top-20">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-lg font-extrabold text-white">
+                  <UserCheck className="h-5 w-5 text-neutral-300" />
+                  3. Contact &amp; Payment
+                </h2>
+                {/* {selectedMember && (
                 <button
                   type="button"
                   onClick={clearMember}
@@ -1234,195 +1246,198 @@ export function BookingDeskClient({
                 >
                   Unlink {selectedMember.memberCode}
                 </button>
-              )}
-            </div>
+              )} */}
+              </div>
 
-            <div className="mt-4 space-y-3.5">
-              {/* Booking Holder Name */}
-              <div className="relative">
-                <FieldLabel tone="dark">Booking Holder Name *</FieldLabel>
+              <div className="mt-4 space-y-3.5">
+                {/* Booking Holder Name */}
                 <div className="relative">
-                  <Search className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-neutral-500" />
-                  <TextInput
-                    type="text"
-                    required
-                    value={holderName}
-                    onFocus={() => setHolderFocused(true)}
-                    onBlur={() => setTimeout(() => setHolderFocused(false), 180)}
-                    onChange={(e) => {
-                      setHolderName(e.target.value)
-                      setHolderTouched(true)
-                      if (selectedMember) setSelectedMember(null)
-                      setHolderFocused(true)
-                    }}
-                    placeholder="Auto-fills from first guest…"
-                    className="border-neutral-700 pl-11 focus:border-white focus:ring-white/25"
-                  />
-                  {holderFocused && searchingMembers && (
-                    <Loader2 className="absolute right-3.5 top-3.5 h-5 w-5 animate-spin text-neutral-500" />
+                  <FieldLabel tone="dark">Booking Holder Name *</FieldLabel>
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-neutral-500" />
+                    <TextInput
+                      type="text"
+                      required
+                      value={holderName}
+                      onFocus={() => setHolderFocused(true)}
+                      onBlur={() => setTimeout(() => setHolderFocused(false), 180)}
+                      onChange={(e) => {
+                        setHolderName(e.target.value)
+                        setHolderTouched(true)
+                        if (selectedMember) setSelectedMember(null)
+                        setHolderFocused(true)
+                      }}
+                      placeholder="Auto-fills from first guest…"
+                      className="border-neutral-700 pl-11 focus:border-white focus:ring-white/25"
+                    />
+                    {holderFocused && searchingMembers && (
+                      <Loader2 className="absolute right-3.5 top-3.5 h-5 w-5 animate-spin text-neutral-500" />
+                    )}
+                  </div>
+
+                  {visibleMemberResults.length > 0 && (
+                    <div className="absolute z-30 mt-1.5 max-h-60 w-full overflow-y-auto rounded-xl border border-neutral-300 bg-white shadow-xl">
+                      {visibleMemberResults.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault()
+                            selectMember(m)
+                          }}
+                          className="flex min-h-14 w-full items-center justify-between gap-2 border-b border-neutral-200 px-3.5 py-2.5 text-left last:border-b-0 hover:bg-neutral-100"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-neutral-950">
+                              {m.fullName}{' '}
+                              <span className="font-semibold text-neutral-600">
+                                ({m.refNo ? `REF #${m.refNo}` : m.memberCode})
+                              </span>
+                            </div>
+                            <div className="truncate text-xs font-medium text-neutral-600">
+                              {m.phone || 'No phone'} {m.email ? `· ${m.email}` : ''}
+                            </div>
+                          </div>
+                          <StatusBadge tone={subsBadgeTone(m.subsStatus)}>
+                            {m.subsStatus}
+                          </StatusBadge>
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
 
-                {visibleMemberResults.length > 0 && (
-                  <div className="absolute z-30 mt-1.5 max-h-60 w-full overflow-y-auto rounded-xl border border-neutral-300 bg-white shadow-xl">
-                    {visibleMemberResults.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault()
-                          selectMember(m)
-                        }}
-                        className="flex min-h-14 w-full items-center justify-between gap-2 border-b border-neutral-200 px-3.5 py-2.5 text-left last:border-b-0 hover:bg-neutral-100"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-neutral-950">
-                            {m.fullName} ({m.memberCode})
-                          </div>
-                          <div className="truncate text-xs font-medium text-neutral-600">
-                            {m.phone} {m.email ? `· ${m.email}` : ''}
-                          </div>
-                        </div>
-                        <StatusBadge tone={subsBadgeTone(m.subsStatus)}>
-                          {m.subsStatus}
-                        </StatusBadge>
-                      </button>
-                    ))}
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+                  <div>
+                    <FieldLabel tone="dark">WhatsApp / Phone *</FieldLabel>
+                    <TextInput
+                      type="tel"
+                      required
+                      value={phone}
+                      onChange={(e) => {
+                        setPhone(e.target.value)
+                        setPhoneTouched(true)
+                      }}
+                      placeholder="9847012345"
+                      className="border-neutral-700 focus:border-white focus:ring-white/25"
+                    />
+                  </div>
+                  <div>
+                    <FieldLabel tone="dark">Email *</FieldLabel>
+                    <TextInput
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value)
+                        setEmailTouched(true)
+                      }}
+                      placeholder="member@example.com"
+                      className="border-neutral-700 focus:border-white focus:ring-white/25"
+                    />
+                  </div>
+                </div>
+
+                {/* Payment Mode Tappable Buttons */}
+                <div>
+                  <FieldLabel tone="dark">Payment Mode</FieldLabel>
+                  <div className="grid grid-cols-2 gap-2">
+                    {paymentOptions.map((opt) => {
+                      const active = paymentMode === opt.key
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => setPaymentMode(opt.key)}
+                          className={`min-h-12 rounded-xl border px-3 text-sm font-bold transition ${opt.key === 'COMPLIMENTARY' ? 'col-span-2' : ''
+                            } ${active
+                              ? 'border-emerald-400 bg-emerald-500 text-neutral-950'
+                              : 'border-neutral-700 bg-neutral-900 text-neutral-100 hover:border-emerald-500/60 hover:bg-neutral-800'
+                            }`}
+                        >
+                          {opt.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <FieldLabel tone="dark">Notes (Optional)</FieldLabel>
+                  <TextArea
+                    rows={2}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="e.g. Vegetarian preference, wheelchair access…"
+                    className="border-neutral-700 focus:border-white focus:ring-white/25"
+                  />
+                </div>
+
+                {/* Order Summary Box */}
+                <div className="space-y-2 rounded-2xl border border-neutral-800 bg-neutral-900 p-4 text-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-neutral-300">Total Guests</span>
+                    <span className="font-extrabold text-white tabular-nums">{totalPax}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-neutral-300">Tables</span>
+                    <span className="text-right font-bold text-white tabular-nums">
+                      {selectedTables.length > 0 ? selectedTables.join(', ') : 'None'}
+                      {tablesTotal > 0 ? ` (+₹${tablesTotal.toLocaleString('en-IN')})` : ''}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-neutral-800 pt-2.5 text-lg">
+                    <span className="font-extrabold text-white">Total Amount</span>
+                    <span className="font-extrabold text-emerald-400 tabular-nums">
+                      ₹{totalAmount.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                </div>
+
+                {totalPax > 0 && duplicatePaxCount > 0 && (
+                  <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 py-2.5 text-sm font-bold text-rose-200">
+                    {duplicatePaxCount} duplicate or already-booked guest
+                    {duplicatePaxCount === 1 ? '' : 's'} — each ticket must have a unique guest.
                   </div>
                 )}
+
+                {totalPax > 0 && missingPaxCount > 0 && (
+                  <div className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3.5 py-2.5 text-sm font-semibold text-amber-200">
+                    {missingMemberCount > 0
+                      ? `Select a registered member for ${missingMemberCount} Member-Only ticket${missingMemberCount === 1 ? '' : 's'}.`
+                      : `${missingPaxCount} guest name${missingPaxCount === 1 ? '' : 's'} required before confirming.`}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={
+                    !canCreate ||
+                    submitting ||
+                    totalPax === 0 ||
+                    missingPaxCount > 0 ||
+                    duplicatePaxCount > 0
+                  }
+                  className={`inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl px-5 text-base font-extrabold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950 disabled:cursor-not-allowed disabled:opacity-45 ${paymentMode === 'RAZORPAY' && totalAmount > 0
+                    ? 'bg-white text-neutral-950 hover:bg-neutral-200 active:bg-neutral-300'
+                    : 'bg-emerald-500 text-neutral-950 hover:bg-emerald-400 active:bg-emerald-600'
+                    }`}
+                >
+                  {submitting && <Loader2 className="h-5 w-5 shrink-0 animate-spin" />}
+                  {submitting
+                    ? paymentMode === 'RAZORPAY' && totalAmount > 0
+                      ? 'Generating Razorpay Link…'
+                      : 'Creating Master QR Booking…'
+                    : paymentMode === 'RAZORPAY' && totalAmount > 0
+                      ? `Generate Payment QR · ₹${totalAmount.toLocaleString('en-IN')}`
+                      : paymentMode === 'PAY_AT_DOOR'
+                        ? `Reserve (Pay at Door) · ₹${totalAmount.toLocaleString('en-IN')}`
+                        : `Confirm Booking · ₹${totalAmount.toLocaleString('en-IN')}`}
+                </button>
               </div>
-
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
-                <div>
-                  <FieldLabel tone="dark">WhatsApp / Phone *</FieldLabel>
-                  <TextInput
-                    type="tel"
-                    required
-                    value={phone}
-                    onChange={(e) => {
-                      setPhone(e.target.value)
-                      setPhoneTouched(true)
-                    }}
-                    placeholder="9847012345"
-                    className="border-neutral-700 focus:border-white focus:ring-white/25"
-                  />
-                </div>
-                <div>
-                  <FieldLabel tone="dark">Email *</FieldLabel>
-                  <TextInput
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value)
-                      setEmailTouched(true)
-                    }}
-                    placeholder="member@example.com"
-                    className="border-neutral-700 focus:border-white focus:ring-white/25"
-                  />
-                </div>
-              </div>
-
-              {/* Payment Mode Tappable Buttons */}
-              <div>
-                <FieldLabel tone="dark">Payment Mode</FieldLabel>
-                <div className="grid grid-cols-2 gap-2">
-                  {paymentOptions.map((opt) => {
-                    const active = paymentMode === opt.key
-                    return (
-                      <button
-                        key={opt.key}
-                        type="button"
-                        onClick={() => setPaymentMode(opt.key)}
-                        className={`min-h-12 rounded-xl border px-3 text-sm font-bold transition ${opt.key === 'COMPLIMENTARY' ? 'col-span-2' : ''
-                          } ${active
-                            ? 'border-emerald-400 bg-emerald-500 text-neutral-950'
-                            : 'border-neutral-700 bg-neutral-900 text-neutral-100 hover:border-emerald-500/60 hover:bg-neutral-800'
-                          }`}
-                      >
-                        {opt.label}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <FieldLabel tone="dark">Notes (Optional)</FieldLabel>
-                <TextArea
-                  rows={2}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="e.g. Vegetarian preference, wheelchair access…"
-                  className="border-neutral-700 focus:border-white focus:ring-white/25"
-                />
-              </div>
-
-              {/* Order Summary Box */}
-              <div className="space-y-2 rounded-2xl border border-neutral-800 bg-neutral-900 p-4 text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-neutral-300">Total Guests</span>
-                  <span className="font-extrabold text-white tabular-nums">{totalPax}</span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-neutral-300">Tables</span>
-                  <span className="text-right font-bold text-white tabular-nums">
-                    {selectedTables.length > 0 ? selectedTables.join(', ') : 'None'}
-                    {tablesTotal > 0 ? ` (+₹${tablesTotal.toLocaleString('en-IN')})` : ''}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between border-t border-neutral-800 pt-2.5 text-lg">
-                  <span className="font-extrabold text-white">Total Amount</span>
-                  <span className="font-extrabold text-emerald-400 tabular-nums">
-                    ₹{totalAmount.toLocaleString('en-IN')}
-                  </span>
-                </div>
-              </div>
-
-              {totalPax > 0 && duplicatePaxCount > 0 && (
-                <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 py-2.5 text-sm font-bold text-rose-200">
-                  {duplicatePaxCount} duplicate or already-booked guest
-                  {duplicatePaxCount === 1 ? '' : 's'} — each ticket must have a unique guest.
-                </div>
-              )}
-
-              {totalPax > 0 && missingPaxCount > 0 && (
-                <div className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3.5 py-2.5 text-sm font-semibold text-amber-200">
-                  {missingMemberCount > 0
-                    ? `Select a registered member for ${missingMemberCount} Member-Only ticket${missingMemberCount === 1 ? '' : 's'}.`
-                    : `${missingPaxCount} guest name${missingPaxCount === 1 ? '' : 's'} required before confirming.`}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={
-                  !canCreate ||
-                  submitting ||
-                  totalPax === 0 ||
-                  missingPaxCount > 0 ||
-                  duplicatePaxCount > 0
-                }
-                className={`inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl px-5 text-base font-extrabold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950 disabled:cursor-not-allowed disabled:opacity-45 ${paymentMode === 'RAZORPAY' && totalAmount > 0
-                  ? 'bg-white text-neutral-950 hover:bg-neutral-200 active:bg-neutral-300'
-                  : 'bg-emerald-500 text-neutral-950 hover:bg-emerald-400 active:bg-emerald-600'
-                  }`}
-              >
-                {submitting && <Loader2 className="h-5 w-5 shrink-0 animate-spin" />}
-                {submitting
-                  ? paymentMode === 'RAZORPAY' && totalAmount > 0
-                    ? 'Generating Razorpay Link…'
-                    : 'Creating Master QR Booking…'
-                  : paymentMode === 'RAZORPAY' && totalAmount > 0
-                    ? `Generate Payment QR · ₹${totalAmount.toLocaleString('en-IN')}`
-                    : paymentMode === 'PAY_AT_DOOR'
-                      ? `Reserve (Pay at Door) · ₹${totalAmount.toLocaleString('en-IN')}`
-                      : `Confirm Booking · ₹${totalAmount.toLocaleString('en-IN')}`}
-              </button>
             </div>
           </div>
-        </div>
-      </form>
+        </form>
       )}
 
       {/* PENDING RAZORPAY PAYMENT MODAL */}

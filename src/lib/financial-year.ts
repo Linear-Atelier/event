@@ -83,3 +83,40 @@ export function compareFinancialYearCodesDesc(a: string, b: string): number {
   if (fyA && fyB) return fyB.startYear - fyA.startYear
   return b.localeCompare(a)
 }
+
+/**
+ * Returns a human-readable April–March range label:
+ *   "FY26-27" -> "2026–27 (Apr 2026 – Mar 2027)"
+ */
+export function formatFinancialYearRange(fyCode: string): string {
+  const info = parseFinancialYearCode(fyCode)
+  if (!info) return fyCode
+  const shortEnd = String(info.endYear).slice(-2)
+  return `${info.startYear}–${shortEnd}`
+}
+
+/**
+ * Returns a compact label: "FY26-27" -> "26–27"
+ */
+export function formatFinancialYearShort(fyCode: string): string {
+  const info = parseFinancialYearCode(fyCode)
+  if (!info) return fyCode
+  return `${String(info.startYear).slice(-2)}–${String(info.endYear).slice(-2)}`
+}
+
+/**
+ * Returns an ordered array of FinancialYearInfo from startFyCode through endFyCode (inclusive).
+ */
+export function listFinancialYearsBetween(
+  startFyCode: string,
+  endFyCode: string,
+): FinancialYearInfo[] {
+  const start = parseFinancialYearCode(startFyCode)
+  const end = parseFinancialYearCode(endFyCode)
+  if (!start || !end || start.startYear > end.startYear) return []
+  const out: FinancialYearInfo[] = []
+  for (let y = start.startYear; y <= end.startYear; y++) {
+    out.push(buildFinancialYearInfo(y))
+  }
+  return out
+}

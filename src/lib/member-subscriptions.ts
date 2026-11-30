@@ -44,7 +44,8 @@ export async function recomputeMemberSubsStatus(
 
   let latestFy: ReturnType<typeof parseFinancialYearCode> = null
   for (const sub of subsRes.docs) {
-    if ((Number(sub.amountPaid) || 0) <= 0) continue
+    const isWaived = sub.paymentMode === 'WAIVED'
+    if (!isWaived && (Number(sub.amountPaid) || 0) <= 0) continue
     const parsed = parseFinancialYearCode(sub.financialYear)
     if (!parsed) continue
     if (!latestFy || parsed.startYear > latestFy.startYear) {

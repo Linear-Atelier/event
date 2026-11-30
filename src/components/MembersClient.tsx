@@ -1,11 +1,22 @@
 'use client'
 
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
+  AlertTriangle,
+  Bell,
+  Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
   Download,
   Edit3,
+  Loader2,
+  Mail,
+  MapPin,
+  MessageCircle,
+  Phone,
   Plus,
   Receipt,
   Search,
@@ -15,7 +26,24 @@ import {
   X,
 } from 'lucide-react'
 import { MEMBER_TITLES, type MemberTitle } from '@/lib/member-subscriptions'
-import { compareFinancialYearCodesDesc } from '@/lib/financial-year'
+import {
+  MEMBERS_PAGE_SIZE,
+  type MembersPageResult,
+  type MembersPageStats,
+  type MemberStatusFilter,
+} from '@/lib/members-query'
+import {
+  compareFinancialYearCodesDesc,
+  formatFinancialYearRange,
+  formatFinancialYearShort,
+  getAdjacentFinancialYear,
+  listFinancialYearsBetween,
+} from '@/lib/financial-year'
+import {
+  buildMemberSubscriptionLedger,
+  buildSubscriptionReminderText,
+  type MemberLedgerSummary,
+} from '@/lib/subscription-ledger'
 import {
   Button,
   Card,
@@ -47,6 +75,7 @@ export interface MemberRow {
   title: MemberTitle | null
   firstName: string
   surname: string | null
+  nickname: string | null
   fullName: string
   subscriptionAmount: number
   handlerId: number | null
@@ -57,21 +86,35 @@ export interface MemberRow {
   address: string | null
   youth: boolean
   isInactive: boolean
+  joinedFy: string | null
   subsStatus: 'active' | 'arrears' | 'inactive'
   subsPaidUntil: string | null
+  lastReminderSentAt: string | null
+  lastReminderChannel: string | null
   subscriptions: MemberSubRow[]
 }
 
 interface HandlerOption {
   id: number
   name: string
+  phone: string | null
+  email: string | null
 }
 
 interface MembersClientProps {
-  initialMembers: MemberRow[]
+  initialPage: MembersPageResult
   handlers: HandlerOption[]
   currentFyCode: string
   canManage: boolean
+  whatsappRemindersEnabled: boolean
+  initialScopedToOwn: boolean
+  totalMembersCount: number
+  currentUser: {
+    id: number
+    name: string
+    phone: string | null
+    email: string | null
+  }
 }
 
 function statusTone(status: MemberRow['subsStatus']): BadgeTone {
@@ -80,32 +123,62 @@ function statusTone(status: MemberRow['subsStatus']): BadgeTone {
   return 'neutral'
 }
 
+function normalizeWaDigits(phone: string): string {
+  const digits = phone.replace(/\D/g, '')
+  if (digits.length === 10) return `91${digits}`
+  return digits
+}
+
 export function MembersClient({
-  initialMembers,
+  initialPage,
   handlers,
   currentFyCode,
   canManage,
+  whatsappRemindersEnabled,
+  initialScopedToOwn,
+  totalMembersCount,
+  currentUser,
 }: MembersClientProps) {
   const router = useRouter()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const fetchSeqRef = useRef(0)
+  const didMountSearchRef = useRef(false)
 
-  const [members, setMembers] = useState<MemberRow[]>(initialMembers)
+  const [members, setMembers] = useState<MemberRow[]>(initialPage.members)
+  const [page, setPage] = useState<number>(initialPage.page)
+  const [totalDocs, setTotalDocs] = useState<number>(initialPage.totalDocs)
+  const [totalPages, setTotalPages] = useState<number>(initialPage.totalPages)
+  const [stats, setStats] = useState<MembersPageStats>(initialPage.stats)
+  const [matchingEmailDueIds, setMatchingEmailDueIds] = useState<number[]>(
+    initialPage.matchingEmailDueIds,
+  )
+  const [loadedAll, setLoadedAll] = useState(!initialScopedToOwn)
+  const [loadingPage, setLoadingPage] = useState(false)
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'arrears' | 'inactive' | 'youth'>('all')
-  const [handlerFilter, setHandlerFilter] = useState<string>('all')
+  const [statusFilter, setStatusFilter] = useState<MemberStatusFilter>('all')
+  const [handlerFilter, setHandlerFilter] = useState<string>(
+    initialScopedToOwn ? String(currentUser.id) : 'all',
+  )
   const [toast, setToast] = useState<string | null>(null)
   const [importing, setImporting] = useState(false)
   const [exporting, setExporting] = useState(false)
 
-  // Subscriptions modal (Record + History combined)
-  const [subsModalMember, setSubsModalMember] = useState<MemberRow | null>(null)
-  const [subFy, setSubFy] = useState(currentFyCode)
+  // Subscriptions Ledger Modal (zero-typing year-by-year timeline)
+  const [subsModalMemberId, setSubsModalMemberId] = useState<number | null>(null)
+  const [editingFy, setEditingFy] = useState<string | null>(null)
   const [subAmount, setSubAmount] = useState('')
   const [subReceiptNo, setSubReceiptNo] = useState('')
-  const [subMode, setSubMode] = useState<'CASH' | 'UPI' | 'BANK_TRANSFER' | 'LEGACY'>('CASH')
+  const [subMode, setSubMode] = useState<'CASH' | 'UPI' | 'BANK_TRANSFER' | 'LEGACY' | 'WAIVED'>('CASH')
   const [subNotes, setSubNotes] = useState('')
+  const [extraEarlierFy, setExtraEarlierFy] = useState('')
   const [savingSub, setSavingSub] = useState(false)
   const [subError, setSubError] = useState<string | null>(null)
+
+  // Reminder Modal (single or bulk)
+  const [remindMemberId, setRemindMemberId] = useState<number | null>(null)
+  const [sendingReminder, setSendingReminder] = useState(false)
+  const [bulkReminding, setBulkReminding] = useState(false)
+  const [copiedReminder, setCopiedReminder] = useState(false)
 
   // Add / Edit / View Member Profile Modal
   const [modalMember, setModalMember] = useState<MemberRow | 'new' | null>(null)
@@ -114,8 +187,10 @@ export function MembersClient({
   const [formTitle, setFormTitle] = useState<string>('')
   const [formFirstName, setFormFirstName] = useState('')
   const [formSurname, setFormSurname] = useState('')
+  const [formNickname, setFormNickname] = useState('')
   const [formSubsAmt, setFormSubsAmt] = useState('240')
   const [formHandlerId, setFormHandlerId] = useState<string>('')
+  const [formJoinedFy, setFormJoinedFy] = useState<string>('')
   const [formPhone, setFormPhone] = useState('')
   const [formEmail, setFormEmail] = useState('')
   const [formDob, setFormDob] = useState('')
@@ -130,99 +205,140 @@ export function MembersClient({
     [handlers],
   )
 
-  const stats = useMemo(() => {
-    let active = 0
-    let arrears = 0
-    let inactive = 0
-    let youth = 0
-    let currentFyCollected = 0
-    let currentFyExpected = 0
+  // Selectable FY options for Profile "Member Since" & "Add Earlier Year"
+  const selectableFys = useMemo(() => {
+    const start = getAdjacentFinancialYear(currentFyCode, -11).code
+    const end = getAdjacentFinancialYear(currentFyCode, 1).code
+    return listFinancialYearsBetween(start, end).reverse()
+  }, [currentFyCode])
 
+  // Precompute April–March ledger & gap summary for the current page's members
+  const ledgerByMemberId = useMemo(() => {
+    const map = new Map<number, MemberLedgerSummary>()
     for (const m of members) {
-      if (m.youth) youth += 1
-      if (m.subsStatus === 'active') active += 1
-      else if (m.subsStatus === 'arrears') arrears += 1
-      else inactive += 1
-
-      if (!m.isInactive) {
-        currentFyExpected += m.subscriptionAmount
-      }
-      const curSub = m.subscriptions.find((s) => s.financialYear === currentFyCode)
-      if (curSub) {
-        currentFyCollected += curSub.amountPaid
-      }
+      map.set(
+        m.id,
+        buildMemberSubscriptionLedger({
+          joinedFy: m.joinedFy,
+          subscriptionAmount: m.subscriptionAmount,
+          subscriptions: m.subscriptions,
+          currentFyCode,
+          isInactive: m.isInactive,
+        }),
+      )
     }
-
-    const activeEligible = active + arrears
-    const activePct = activeEligible > 0 ? Math.round((active / activeEligible) * 100) : 0
-
-    return {
-      total: members.length,
-      active,
-      arrears,
-      inactive,
-      youth,
-      activePct,
-      currentFyCollected,
-      currentFyExpected,
-    }
+    return map
   }, [members, currentFyCode])
 
-  const filteredMembers = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return members.filter((m) => {
-      if (statusFilter === 'youth') {
-        if (!m.youth) return false
-      } else if (statusFilter !== 'all' && m.subsStatus !== statusFilter) {
-        return false
-      }
+  const fetchPage = useCallback(
+    async (opts: {
+      page?: number
+      handler?: string
+      status?: MemberStatusFilter
+      q?: string
+      markLoadedAll?: boolean
+      scrollToTop?: boolean
+    }) => {
+      const targetPage = opts.page ?? page
+      const targetHandler = opts.handler ?? handlerFilter
+      const targetStatus = opts.status ?? statusFilter
+      const targetQ = opts.q ?? search
 
-      if (handlerFilter === 'unassigned') {
-        if (m.handlerId !== null) return false
-      } else if (handlerFilter !== 'all') {
-        if (String(m.handlerId) !== handlerFilter) return false
+      const reqId = ++fetchSeqRef.current
+      setLoadingPage(true)
+      try {
+        const params = new URLSearchParams({
+          page: String(targetPage),
+          limit: String(MEMBERS_PAGE_SIZE),
+          handler: targetHandler,
+          status: targetStatus,
+          q: targetQ,
+        })
+        const res = await fetch(`/api/members/list?${params.toString()}`)
+        const data = (await res.json()) as MembersPageResult & { error?: string }
+        if (reqId !== fetchSeqRef.current) return
+        if (!res.ok) {
+          setToast(data.error || 'Failed to load members.')
+          return
+        }
+        setMembers(data.members)
+        setPage(data.page)
+        setTotalDocs(data.totalDocs)
+        setTotalPages(data.totalPages)
+        setStats(data.stats)
+        setMatchingEmailDueIds(data.matchingEmailDueIds)
+        if (opts.markLoadedAll || targetHandler !== String(currentUser.id)) {
+          setLoadedAll(true)
+        }
+        if (opts.scrollToTop && typeof window !== 'undefined') {
+          window.scrollTo({ top: 0, behavior: 'smooth' })
+        }
+      } catch {
+        if (reqId === fetchSeqRef.current) {
+          setToast('Network error while loading members.')
+        }
+      } finally {
+        if (reqId === fetchSeqRef.current) {
+          setLoadingPage(false)
+        }
       }
+    },
+    [page, handlerFilter, statusFilter, search, currentUser.id],
+  )
 
-      if (!q) return true
-      return (
-        m.fullName.toLowerCase().includes(q) ||
-        (m.refNo?.toLowerCase().includes(q) ?? false) ||
-        (m.memberCode?.toLowerCase().includes(q) ?? false) ||
-        (m.phone?.toLowerCase().includes(q) ?? false) ||
-        m.subscriptions.some((s) => s.receiptNo?.toLowerCase().includes(q))
-      )
-    })
-  }, [members, search, statusFilter, handlerFilter])
+  // Debounced server-side search
+  useEffect(() => {
+    if (!didMountSearchRef.current) {
+      didMountSearchRef.current = true
+      return
+    }
+    const timer = setTimeout(() => {
+      void fetchPage({ page: 1, q: search })
+    }, 250)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search])
+
+  const filteredMembers = members
+
+  const subsModalMember = useMemo(
+    () => (subsModalMemberId ? members.find((m) => m.id === subsModalMemberId) || null : null),
+    [members, subsModalMemberId],
+  )
+  const subsModalLedger = useMemo(
+    () => (subsModalMember ? ledgerByMemberId.get(subsModalMember.id) || null : null),
+    [subsModalMember, ledgerByMemberId],
+  )
+
+  const remindMember = useMemo(
+    () => (remindMemberId ? members.find((m) => m.id === remindMemberId) || null : null),
+    [members, remindMemberId],
+  )
+  const remindLedger = useMemo(
+    () => (remindMember ? ledgerByMemberId.get(remindMember.id) || null : null),
+    [remindMember, ledgerByMemberId],
+  )
 
   function openSubsModal(m: MemberRow) {
-    const existing = m.subscriptions.find((s) => s.financialYear === currentFyCode)
-    setSubsModalMember(m)
-    setSubFy(currentFyCode)
-    setSubAmount(String(existing ? existing.amountPaid : m.subscriptionAmount || 240))
+    setSubsModalMemberId(m.id)
+    setEditingFy(null)
+    setExtraEarlierFy('')
+    setSubError(null)
+  }
+
+  function startEditingFy(member: MemberRow, fyCode: string, existing: MemberSubRow | null) {
+    setEditingFy(fyCode)
+    setSubAmount(String(existing ? existing.amountPaid : member.subscriptionAmount || 240))
     setSubReceiptNo(existing?.receiptNo || '')
     setSubMode(
       existing?.paymentMode === 'UPI' ||
         existing?.paymentMode === 'BANK_TRANSFER' ||
-        existing?.paymentMode === 'LEGACY'
+        existing?.paymentMode === 'LEGACY' ||
+        existing?.paymentMode === 'WAIVED'
         ? existing.paymentMode
         : 'CASH',
     )
     setSubNotes(existing?.notes || '')
-    setSubError(null)
-  }
-
-  function loadSubIntoForm(s: MemberSubRow) {
-    setSubFy(s.financialYear)
-    setSubAmount(String(s.amountPaid))
-    setSubReceiptNo(s.receiptNo || '')
-    setSubMode(
-      s.paymentMode === 'UPI' ||
-        s.paymentMode === 'BANK_TRANSFER' ||
-        s.paymentMode === 'LEGACY'
-        ? s.paymentMode
-        : 'CASH',
-    )
-    setSubNotes(s.notes || '')
     setSubError(null)
   }
 
@@ -236,8 +352,14 @@ export function MembersClient({
       setFormTitle('')
       setFormFirstName('')
       setFormSurname('')
+      setFormNickname('')
       setFormSubsAmt('240')
-      setFormHandlerId('')
+      setFormHandlerId(
+        initialScopedToOwn && handlerFilter === String(currentUser.id)
+          ? String(currentUser.id)
+          : '',
+      )
+      setFormJoinedFy(currentFyCode)
       setFormPhone('')
       setFormEmail('')
       setFormDob('')
@@ -250,8 +372,10 @@ export function MembersClient({
       setFormTitle(target.title || '')
       setFormFirstName(target.firstName || '')
       setFormSurname(target.surname || '')
+      setFormNickname(target.nickname || '')
       setFormSubsAmt(String(target.subscriptionAmount || 0))
       setFormHandlerId(target.handlerId ? String(target.handlerId) : '')
+      setFormJoinedFy(target.joinedFy || '')
       setFormPhone(target.phone || '')
       setFormEmail(target.email || '')
       setFormDob(target.dob || '')
@@ -279,8 +403,10 @@ export function MembersClient({
           title: formTitle || null,
           firstName: formFirstName,
           surname: formSurname,
+          nickname: formNickname || null,
           subscriptionAmount: Number(formSubsAmt) || 0,
           handlerId: formHandlerId ? Number(formHandlerId) : null,
+          joinedFy: formJoinedFy || null,
           phone: formPhone || null,
           email: formEmail || null,
           dob: formDob || null,
@@ -308,6 +434,7 @@ export function MembersClient({
         title: saved.title || null,
         firstName: saved.firstName || saved.fullName,
         surname: saved.surname || null,
+        nickname: saved.nickname || null,
         fullName: saved.fullName,
         subscriptionAmount: Number(saved.subscriptionAmount) || 0,
         handlerId: hId,
@@ -318,8 +445,11 @@ export function MembersClient({
         address: saved.address || null,
         youth: Boolean(saved.youth),
         isInactive: Boolean(saved.isInactive),
+        joinedFy: saved.joinedFy || null,
         subsStatus: saved.subsStatus,
         subsPaidUntil: saved.subsPaidUntil || null,
+        lastReminderSentAt: modalMember === 'new' ? null : modalMember.lastReminderSentAt,
+        lastReminderChannel: modalMember === 'new' ? null : modalMember.lastReminderChannel,
         subscriptions: modalMember === 'new' ? [] : modalMember.subscriptions,
       }
 
@@ -328,7 +458,9 @@ export function MembersClient({
         const updated = exists
           ? prev.map((m) => (m.id === nextRow.id ? nextRow : m))
           : [nextRow, ...prev]
-        return updated.sort((a, b) => (a.surname || a.fullName).localeCompare(b.surname || b.fullName))
+        return updated.sort((a, b) =>
+          (a.surname || a.fullName).localeCompare(b.surname || b.fullName),
+        )
       })
 
       setToast(
@@ -337,12 +469,22 @@ export function MembersClient({
           : `Updated ${nextRow.fullName}.`,
       )
       setModalMember(null)
+      void fetchPage({ page })
     } finally {
       setSavingMember(false)
     }
   }
 
-  async function handleSaveSubscription(memberId: number) {
+  async function saveSubscriptionRecord(
+    memberId: number,
+    payloadBody: {
+      financialYear: string
+      amountPaid: number
+      receiptNo: string | null
+      paymentMode: 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'LEGACY' | 'WAIVED'
+      notes: string | null
+    },
+  ) {
     if (!canManage) return
     setSavingSub(true)
     setSubError(null)
@@ -351,13 +493,7 @@ export function MembersClient({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({
-          financialYear: subFy,
-          amountPaid: Number(subAmount) || 0,
-          receiptNo: subReceiptNo || null,
-          paymentMode: subMode,
-          notes: subNotes || null,
-        }),
+        body: JSON.stringify(payloadBody),
       })
       const data = await res.json()
       if (!res.ok) {
@@ -385,22 +521,23 @@ export function MembersClient({
           const mergedSubs = [newSubRow, ...withoutFy].sort((a, b) =>
             compareFinancialYearCodesDesc(a.financialYear, b.financialYear),
           )
-          const updated: MemberRow = {
+          return {
             ...m,
             subsStatus: data.subsStatus,
             subsPaidUntil: data.subsPaidUntil,
             subscriptions: mergedSubs,
           }
-          if (subsModalMember && subsModalMember.id === memberId) {
-            setSubsModalMember(updated)
-          }
-          return updated
         }),
       )
 
-      setToast(`Recorded ${newSubRow.financialYear} subscription (₹${newSubRow.amountPaid}).`)
-      setSubReceiptNo('')
-      setSubNotes('')
+      setEditingFy(null)
+      setExtraEarlierFy('')
+      setToast(
+        newSubRow.paymentMode === 'WAIVED'
+          ? `Marked ${formatFinancialYearShort(newSubRow.financialYear)} as Waived.`
+          : `Saved ${formatFinancialYearShort(newSubRow.financialYear)} (₹${newSubRow.amountPaid}${newSubRow.receiptNo ? ` · #${newSubRow.receiptNo}` : ''}).`,
+      )
+      void fetchPage({ page })
     } finally {
       setSavingSub(false)
     }
@@ -424,21 +561,68 @@ export function MembersClient({
       setMembers((prev) =>
         prev.map((m) => {
           if (m.id !== memberId) return m
-          const updated: MemberRow = {
+          return {
             ...m,
             subsStatus: data.subsStatus,
             subsPaidUntil: data.subsPaidUntil,
             subscriptions: m.subscriptions.filter((s) => s.id !== subId),
           }
-          if (subsModalMember && subsModalMember.id === memberId) {
-            setSubsModalMember(updated)
-          }
-          return updated
         }),
       )
       setToast('Subscription record removed.')
+      void fetchPage({ page })
     } finally {
       setSavingSub(false)
+    }
+  }
+
+  async function handleSendReminder(
+    memberIds: number[],
+    channel: 'email' | 'whatsapp' | 'wa_manual',
+    isBulk = false,
+  ) {
+    if (!canManage || memberIds.length === 0) return
+    if (isBulk) setBulkReminding(true)
+    else setSendingReminder(true)
+    try {
+      const res = await fetch('/api/members/remind', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ memberIds, channel }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setToast(data.error || 'Failed to send reminder.')
+        return
+      }
+
+      const ts = data.timestamp || new Date().toISOString()
+      const chLabel = channel === 'wa_manual' ? 'whatsapp' : channel
+      setMembers((prev) =>
+        prev.map((m) =>
+          memberIds.includes(m.id)
+            ? { ...m, lastReminderSentAt: ts, lastReminderChannel: chLabel }
+            : m,
+        ),
+      )
+
+      if (channel === 'wa_manual') return
+      const parts: string[] = []
+      if (data.sentEmail > 0) parts.push(`${data.sentEmail} email${data.sentEmail === 1 ? '' : 's'}`)
+      if (data.sentWhatsApp > 0)
+        parts.push(`${data.sentWhatsApp} WhatsApp${data.sentWhatsApp === 1 ? '' : 's'}`)
+      if (data.errors?.length > 0) {
+        setToast(`Reminder issue: ${data.errors[0]}`)
+      } else if (parts.length > 0) {
+        setToast(`Sent ${parts.join(' & ')} reminder.`)
+        if (!isBulk) setRemindMemberId(null)
+      } else {
+        setToast('No reminders sent (missing email/phone or no unpaid years).')
+      }
+    } finally {
+      if (isBulk) setBulkReminding(false)
+      else setSendingReminder(false)
     }
   }
 
@@ -500,6 +684,136 @@ export function MembersClient({
     }
   }
 
+  async function handleLoadAllMembers(nextHandlerFilter = 'all') {
+    setHandlerFilter(nextHandlerFilter)
+    await fetchPage({
+      page: 1,
+      handler: nextHandlerFilter,
+      markLoadedAll: true,
+    })
+  }
+
+  function renderPagination() {
+    if (totalDocs === 0) return null
+    const startItem = (page - 1) * MEMBERS_PAGE_SIZE + 1
+    const endItem = Math.min(page * MEMBERS_PAGE_SIZE, totalDocs)
+
+    // Compact page numbers (1 ... prev, curr, next ... last)
+    const pageNumbers: Array<number | 'ellipsis'> = []
+    if (totalPages <= 7) {
+      for (let i = 1; i <= totalPages; i++) pageNumbers.push(i)
+    } else {
+      pageNumbers.push(1)
+      if (page > 3) pageNumbers.push('ellipsis')
+      for (let i = Math.max(2, page - 1); i <= Math.min(totalPages - 1, page + 1); i++) {
+        pageNumbers.push(i)
+      }
+      if (page < totalPages - 2) pageNumbers.push('ellipsis')
+      pageNumbers.push(totalPages)
+    }
+
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-200 bg-white px-4 py-3">
+        <div className="flex items-center gap-2 text-xs font-semibold text-neutral-600 tabular-nums">
+          <span>
+            Showing{' '}
+            <span className="font-extrabold text-neutral-950">
+              {startItem}–{endItem}
+            </span>{' '}
+            of <span className="font-extrabold text-neutral-950">{totalDocs}</span>{' '}
+            {totalDocs === 1 ? 'member' : 'members'}
+          </span>
+          {loadingPage && <Loader2 className="h-3.5 w-3.5 animate-spin text-neutral-500" />}
+        </div>
+
+        {totalPages > 1 && (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={page <= 1 || loadingPage}
+              onClick={() => void fetchPage({ page: page - 1, scrollToTop: true })}
+              className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-neutral-300 bg-white px-3 text-xs font-bold text-neutral-800 hover:bg-neutral-100 disabled:pointer-events-none disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              Prev
+            </button>
+
+            <div className="hidden items-center gap-1 sm:flex">
+              {pageNumbers.map((item, idx) =>
+                item === 'ellipsis' ? (
+                  <span key={`e-${idx}`} className="px-1.5 text-xs font-bold text-neutral-400">
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    disabled={loadingPage}
+                    onClick={() => void fetchPage({ page: item, scrollToTop: true })}
+                    className={`inline-flex h-9 min-w-9 items-center justify-center rounded-xl border px-2 text-xs font-bold tabular-nums transition ${
+                      item === page
+                        ? 'border-neutral-900 bg-neutral-900 text-white'
+                        : 'border-neutral-200 bg-white text-neutral-800 hover:bg-neutral-100'
+                    }`}
+                  >
+                    {item}
+                  </button>
+                ),
+              )}
+            </div>
+
+            <span className="px-2 text-xs font-bold text-neutral-700 tabular-nums sm:hidden">
+              {page} / {totalPages}
+            </span>
+
+            <button
+              type="button"
+              disabled={page >= totalPages || loadingPage}
+              onClick={() => void fetchPage({ page: page + 1, scrollToTop: true })}
+              className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-neutral-300 bg-white px-3 text-xs font-bold text-neutral-800 hover:bg-neutral-100 disabled:pointer-events-none disabled:opacity-40"
+            >
+              Next
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  function renderUnpaidYears(m: MemberRow, ledger: MemberLedgerSummary) {
+    if (m.isInactive) {
+      return <span className="text-xs font-medium text-neutral-400">—</span>
+    }
+    if (ledger.unpaidYears.length === 0) {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
+          <Check className="h-3.5 w-3.5" />
+          Up to date
+        </span>
+      )
+    }
+    return (
+      <div className="flex flex-wrap items-center gap-1">
+        {ledger.unpaidYears.map((fyCode) => {
+          const isCurrent = fyCode === currentFyCode
+          return (
+            <span
+              key={fyCode}
+              title={`${formatFinancialYearRange(fyCode)} · ₹${m.subscriptionAmount} due`}
+              className={`rounded-md border px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${isCurrent
+                ? 'border-amber-300 bg-amber-50 text-amber-800'
+                : 'border-rose-300 bg-rose-50 text-rose-700'
+                }`}
+            >
+              {formatFinancialYearShort(fyCode)}
+            </span>
+          )
+        })}
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-5">
 
@@ -509,25 +823,25 @@ export function MembersClient({
           {
             label: 'Members',
             value: stats.total,
-            sub: `${stats.youth} youth`,
+            sub: `${stats.youth} youth · ${stats.inactive} inactive`,
           },
           {
-            label: `Active (${currentFyCode})`,
+            label: `Active (${formatFinancialYearShort(currentFyCode)})`,
             value: stats.active,
             sub: `${stats.activePct}% paid`,
             tone: 'emerald',
             progressPct: stats.activePct,
           },
           {
-            label: 'Arrears',
-            value: stats.arrears,
-            sub: `${stats.inactive} inactive`,
-            tone: stats.arrears > 0 ? 'amber' : 'default',
+            label: 'Due & Gaps',
+            value: stats.dueCurrent,
+            sub: `${stats.hasGaps} with past gaps`,
+            tone: stats.dueCurrent > 0 || stats.hasGaps > 0 ? 'amber' : 'default',
           },
           {
-            label: `${currentFyCode} Subs`,
+            label: `${formatFinancialYearShort(currentFyCode)} Subs`,
             value: `₹${stats.currentFyCollected.toLocaleString('en-IN')}`,
-            sub: `of ₹${stats.currentFyExpected.toLocaleString('en-IN')}`,
+            sub: `₹${stats.totalArrears.toLocaleString('en-IN')} arrears`,
           },
         ]}
       />
@@ -546,6 +860,29 @@ export function MembersClient({
         </div>
       )}
 
+      {/* Member Manager Scoped View Banner */}
+      {!loadedAll && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-200 bg-neutral-50 px-4 py-3">
+          <div className="text-sm text-neutral-700">
+            Showing members handled by{' '}
+            <span className="font-extrabold text-neutral-950">{currentUser.name}</span>{' '}
+            <span className="font-semibold text-neutral-500 tabular-nums">
+              ({stats.total} of {totalMembersCount})
+            </span>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            loading={loadingPage}
+            onClick={() => handleLoadAllMembers('all')}
+          >
+            {!loadingPage && <Users className="h-4 w-4" />}
+            {loadingPage ? 'Loading all…' : `Load All Members (${totalMembersCount})`}
+          </Button>
+        </div>
+      )}
+
       {/* Search & Filters */}
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-3">
@@ -555,16 +892,27 @@ export function MembersClient({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, REF NO, code, phone, or Rt No…"
+              placeholder="Search name, nickname, REF NO, code, phone, or Rt No…"
               className="pl-11"
             />
           </div>
           <SelectInput
             aria-label="Filter by C/Member handler"
             value={handlerFilter}
-            onChange={(e) => setHandlerFilter(e.target.value)}
+            disabled={loadingPage}
+            onChange={(e) => {
+              const val = e.target.value
+              setHandlerFilter(val)
+              void fetchPage({
+                page: 1,
+                handler: val,
+                markLoadedAll: val !== String(currentUser.id),
+              })
+            }}
           >
-            <option value="all">All C/Members</option>
+            <option value="all">
+              {loadedAll ? 'All C/Members' : `Load All C/Members (${totalMembersCount})`}
+            </option>
             <option value="unassigned">Unassigned Handler</option>
             {handlers.map((h) => (
               <option key={h.id} value={String(h.id)}>
@@ -574,14 +922,17 @@ export function MembersClient({
           </SelectInput>
         </div>
 
-        <div className='flex justify-between'>
-
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
                 { key: 'all', label: `All (${stats.total})` },
                 { key: 'active', label: `Active (${stats.active})` },
-                { key: 'arrears', label: `Arrears (${stats.arrears})` },
+                {
+                  key: 'due_current',
+                  label: `Due ${formatFinancialYearShort(currentFyCode)} (${stats.dueCurrent})`,
+                },
+                { key: 'has_gaps', label: `Has Gaps (${stats.hasGaps})` },
                 { key: 'inactive', label: `Inactive (${stats.inactive})` },
                 { key: 'youth', label: `Youth (${stats.youth})` },
               ] as const
@@ -589,7 +940,11 @@ export function MembersClient({
               <button
                 key={pill.key}
                 type="button"
-                onClick={() => setStatusFilter(pill.key)}
+                disabled={loadingPage}
+                onClick={() => {
+                  setStatusFilter(pill.key)
+                  void fetchPage({ page: 1, status: pill.key })
+                }}
                 className={`min-h-10 rounded-full border px-4 text-sm font-bold transition ${statusFilter === pill.key
                   ? 'border-emerald-500 bg-emerald-600 text-white'
                   : 'border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
@@ -598,29 +953,46 @@ export function MembersClient({
                 {pill.label}
               </button>
             ))}
+            {canManage && (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Button type="button" variant="primary" onClick={() => openMemberModal('new')}>
+                  <Plus className="h-4 w-4" />
+                  Add Member
+                </Button>
+                <Button
+                  type="button"
+                  variant="success"
+                  loading={exporting}
+                  onClick={handleExportExcel}
+                >
+                  {!exporting && <Download className="h-4 w-4" />}
+                  {exporting ? 'Exporting…' : 'Export Excel'}
+                </Button>
+              </div>
+            )}
           </div>
-          {canManage && (
-            <div className='flex gap-2'>
+
+          {canManage &&
+            (statusFilter === 'due_current' || statusFilter === 'has_gaps') &&
+            matchingEmailDueIds.length > 0 && (
               <Button
                 type="button"
-                variant="success"
-                loading={exporting}
-                onClick={handleExportExcel}
+                variant="secondary"
+                size="sm"
+                loading={bulkReminding}
+                onClick={() => handleSendReminder(matchingEmailDueIds, 'email', true)}
               >
-                {!exporting && <Download className="h-4 w-4" />}
-                {exporting ? 'Exporting…' : 'Export Excel'}
+                {!bulkReminding && <Mail className="h-4 w-4" />}
+                Email Reminders ({matchingEmailDueIds.length})
               </Button>
-              <Button type="button" variant="primary" onClick={() => openMemberModal('new')}>
-                <Plus className="h-4 w-4" />
-                Add Member
-              </Button>
-            </div>)}
+            )}
         </div>
       </div>
 
-
       {/* Mobile Member Cards */}
-      <div className="space-y-3 md:hidden">
+      <div
+        className={`space-y-3 transition-opacity md:hidden ${loadingPage ? 'pointer-events-none opacity-60' : ''}`}
+      >
         {filteredMembers.length === 0 ? (
           <EmptyState
             icon={Users}
@@ -629,7 +1001,8 @@ export function MembersClient({
           />
         ) : (
           filteredMembers.map((m) => {
-            const curSub = m.subscriptions.find((s) => s.financialYear === currentFyCode)
+            const ledger = ledgerByMemberId.get(m.id)!
+            const hasUnpaid = ledger.unpaidYears.length > 0
             return (
               <div
                 key={m.id}
@@ -641,6 +1014,11 @@ export function MembersClient({
                       <div className="text-base font-extrabold text-neutral-950">
                         {m.title ? `${m.title} ` : ''}
                         {m.fullName}
+                        {m.nickname && (
+                          <span className="ml-1.5 font-semibold text-neutral-500">
+                            ({m.nickname})
+                          </span>
+                        )}
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs font-semibold text-neutral-600 tabular-nums">
                         {m.refNo && <span>REF #{m.refNo}</span>}
@@ -653,26 +1031,42 @@ export function MembersClient({
                     </StatusBadge>
                   </div>
 
-                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-2.5 text-xs font-semibold tabular-nums">
-                    <span className="text-neutral-700">
-                      Subs: ₹{m.subscriptionAmount.toLocaleString('en-IN')}/yr
+                  {/* Unpaid Years (if any) */}
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-2.5">
+                    {renderUnpaidYears(m, ledger)}
+                    <span className="text-xs font-bold text-neutral-700 tabular-nums">
+                      ₹{m.subscriptionAmount}/yr
                     </span>
-                    {curSub ? (
-                      <span className="text-emerald-700">
-                        {currentFyCode}: ₹{curSub.amountPaid}
-                        {curSub.receiptNo ? ` · Rt #${curSub.receiptNo}` : ''}
-                      </span>
-                    ) : (
-                      <span className="text-amber-700">{currentFyCode}: Unpaid</span>
-                    )}
                   </div>
+
+                  {hasUnpaid && (
+                    <div className="mt-2 flex items-center justify-between text-xs font-bold text-amber-800 tabular-nums">
+                      <span>
+                        Pending: {ledger.unpaidYears.length}{' '}
+                        {ledger.unpaidYears.length === 1 ? 'yr' : 'yrs'} (₹
+                        {ledger.totalArrearsAmount.toLocaleString('en-IN')})
+                      </span>
+                      {m.lastReminderSentAt && (
+                        <span className="font-medium text-neutral-500">
+                          Reminded{' '}
+                          {new Date(m.lastReminderSentAt).toLocaleDateString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                          })}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 border-t border-neutral-200 bg-neutral-50 p-2.5">
+                <div
+                  className={`grid gap-2 border-t border-neutral-200 bg-neutral-50 p-2.5 ${canManage && hasUnpaid ? 'grid-cols-3' : 'grid-cols-2'
+                    }`}
+                >
                   <button
                     type="button"
                     onClick={() => openMemberModal(m)}
-                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3 text-sm font-bold text-neutral-900 hover:bg-neutral-100"
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-2.5 text-sm font-bold text-neutral-900 hover:bg-neutral-100"
                   >
                     <Edit3 className="h-4 w-4" />
                     {canManage ? 'Edit' : 'Details'}
@@ -680,14 +1074,27 @@ export function MembersClient({
                   <button
                     type="button"
                     onClick={() => openSubsModal(m)}
-                    className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-bold ${canManage
+                    className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2.5 text-sm font-bold ${canManage
                       ? 'bg-emerald-700 text-white hover:bg-emerald-800'
                       : 'bg-neutral-900 text-white hover:bg-neutral-800'
                       }`}
                   >
                     <Receipt className="h-4 w-4" />
-                    {canManage ? (curSub ? 'Subs' : 'Record Subs') : 'Subs'}
+                    Subs
                   </button>
+                  {canManage && hasUnpaid && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRemindMemberId(m.id)
+                        setCopiedReminder(false)
+                      }}
+                      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 text-sm font-bold text-amber-950 hover:bg-amber-100"
+                    >
+                      <Bell className="h-4 w-4" />
+                      Remind
+                    </button>
+                  )}
                 </div>
               </div>
             )
@@ -700,53 +1107,53 @@ export function MembersClient({
         <table className="min-w-full divide-y divide-neutral-200 text-left text-sm">
           <thead className="bg-neutral-50 text-xs font-bold uppercase tracking-wide text-neutral-600">
             <tr>
-              <th className="px-4 py-3.5">Member ID / Ref</th>
+              <th className="px-4 py-3.5">REF / Code</th>
               <th className="px-4 py-3.5">Member</th>
               <th className="px-4 py-3.5">C/Member</th>
-              <th className="px-4 py-3.5">Annual Subs</th>
-              <th className="px-4 py-3.5">{currentFyCode}</th>
+              <th className="px-4 py-3.5">Payment Due</th>
               <th className="px-4 py-3.5">Status</th>
               <th className="px-4 py-3.5">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-200">
             {filteredMembers.map((m) => {
-              const curSub = m.subscriptions.find((s) => s.financialYear === currentFyCode)
+              const ledger = ledgerByMemberId.get(m.id)!
+              const hasUnpaid = ledger.unpaidYears.length > 0
               return (
                 <tr key={m.id} className="align-middle hover:bg-neutral-50/70">
                   <td className="px-4 py-3 tabular-nums">
                     <div className="font-bold text-neutral-950">
-                      {m.memberCode || ''}
+                      {m.refNo ? `#${m.refNo}` : '—'}
                     </div>
                     <div className="text-xs font-medium text-neutral-500">
-                      {m.refNo ? `#${m.refNo}` : '—'}
+                      {m.memberCode || ''}
                     </div>
                   </td>
                   <td className="px-4 py-3">
                     <div className="font-bold text-neutral-950">
                       {m.title ? `${m.title} ` : ''}
                       {m.fullName}
+                      {m.nickname && (
+                        <span className="ml-1.5 text-xs font-semibold text-neutral-500">
+                          ({m.nickname})
+                        </span>
+                      )}
                     </div>
-                    {m.phone && (
-                      <div className="text-xs text-neutral-600 tabular-nums">{m.phone}</div>
-                    )}
+                    <div className="text-xs text-neutral-600 tabular-nums">
+                      ₹{m.subscriptionAmount}/yr{m.phone ? ` · ${m.phone}` : ''}
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-sm font-medium text-neutral-700">
                     {m.handlerName || <span className="text-neutral-400">Unassigned</span>}
                   </td>
-                  <td className="px-4 py-3 font-bold text-neutral-900 tabular-nums">
-                    ₹{m.subscriptionAmount.toLocaleString('en-IN')}
-                  </td>
-                  <td className="px-4 py-3 tabular-nums">
-                    {curSub ? (
-                      <div>
-                        <div className="font-bold text-emerald-700">₹{curSub.amountPaid}</div>
-                        {curSub.receiptNo && (
-                          <div className="text-xs text-neutral-600">Rt #{curSub.receiptNo}</div>
-                        )}
+                  <td className="px-4 py-3">
+                    {renderUnpaidYears(m, ledger)}
+                    {hasUnpaid && (
+                      <div className="mt-1 text-xs font-semibold text-amber-800 tabular-nums">
+                        ₹{ledger.totalArrearsAmount.toLocaleString('en-IN')} due (
+                        {ledger.unpaidYears.length}{' '}
+                        {ledger.unpaidYears.length === 1 ? 'yr' : 'yrs'})
                       </div>
-                    ) : (
-                      <span className="text-xs font-bold text-amber-700">Unpaid</span>
                     )}
                   </td>
                   <td className="px-4 py-3">
@@ -755,7 +1162,7 @@ export function MembersClient({
                     </StatusBadge>
                   </td>
                   <td className="px-4 py-3">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => openSubsModal(m)}
@@ -767,10 +1174,24 @@ export function MembersClient({
                         <Receipt className="h-3.5 w-3.5" />
                         Subs
                       </button>
+                      {canManage && hasUnpaid && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRemindMemberId(m.id)
+                            setCopiedReminder(false)
+                          }}
+                          title="Send Subscription Reminder"
+                          className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-2.5 text-xs font-bold text-amber-950 hover:bg-amber-100"
+                        >
+                          <Bell className="h-3.5 w-3.5" />
+                          Remind
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => openMemberModal(m)}
-                        className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-neutral-300 bg-white px-3 text-xs font-bold text-neutral-900 hover:bg-neutral-100"
+                        className="inline-flex min-h-10 items-center rounded-xl border border-neutral-300 bg-white px-2.5 text-xs font-bold text-neutral-900 hover:bg-neutral-100"
                       >
                         {canManage ? 'Edit' : 'Details'}
                       </button>
@@ -781,7 +1202,7 @@ export function MembersClient({
             })}
             {filteredMembers.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-10 text-center text-sm text-neutral-600">
+                <td colSpan={6} className="px-4 py-10 text-center text-sm text-neutral-600">
                   No matching members found.
                 </td>
               </tr>
@@ -790,163 +1211,593 @@ export function MembersClient({
         </table>
       </Card>
 
-      {/* COMBINED SUBSCRIPTIONS MODAL (RECORD + HISTORY) */}
-      {subsModalMember && (
+      {/* Pagination Controls */}
+      {renderPagination()}
+
+      {/* ZERO-TYPING APRIL–MARCH SUBSCRIPTION LEDGER MODAL */}
+      {subsModalMember && subsModalLedger && (
         <ModalShell
-          title="Subscriptions"
+          title="Subscription Ledger"
           subtitle={`${subsModalMember.title ? `${subsModalMember.title} ` : ''}${subsModalMember.fullName}${subsModalMember.refNo ? ` · REF #${subsModalMember.refNo}` : ''}`}
           badge={
             <StatusBadge tone={statusTone(subsModalMember.subsStatus)}>
               {subsModalMember.subsStatus.toUpperCase()}
             </StatusBadge>
           }
-          onClose={() => setSubsModalMember(null)}
+          onClose={() => {
+            setSubsModalMemberId(null)
+            setEditingFy(null)
+          }}
           disableClose={savingSub}
-          maxWidthClass="max-w-lg"
+          maxWidthClass="max-w-xl"
         >
           <div className="space-y-4">
+            {/* Ledger Summary Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-200 bg-neutral-50 p-3.5 text-sm">
+              <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
+                <div>
+                  <span className="text-xs font-bold uppercase text-neutral-500">Rate</span>
+                  <div className="font-extrabold text-neutral-950">
+                    ₹{subsModalMember.subscriptionAmount.toLocaleString('en-IN')}/yr
+                  </div>
+                </div>
+                <div>
+                  <span className="text-xs font-bold uppercase text-neutral-500">Paid</span>
+                  <div className="font-extrabold text-emerald-700">
+                    {subsModalLedger.paidCount}{' '}
+                    {subsModalLedger.paidCount === 1 ? 'yr' : 'yrs'}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-xs font-bold uppercase text-neutral-500">Total Due</span>
+                  <div
+                    className={`font-extrabold ${subsModalLedger.totalArrearsAmount > 0
+                      ? 'text-rose-700'
+                      : 'text-emerald-700'
+                      }`}
+                  >
+                    ₹{subsModalLedger.totalArrearsAmount.toLocaleString('en-IN')}
+                  </div>
+                </div>
+              </div>
+
+              {canManage && subsModalLedger.unpaidYears.length > 0 && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    const id = subsModalMember.id
+                    setSubsModalMemberId(null)
+                    setRemindMemberId(id)
+                    setCopiedReminder(false)
+                  }}
+                >
+                  <Bell className="h-4 w-4 text-amber-700" />
+                  Send Reminder
+                </Button>
+              )}
+            </div>
+
             {subError && (
               <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-sm font-semibold text-rose-900">
                 {subError}
               </div>
             )}
 
+            {/* Interactive Year-by-Year Timeline */}
+            <div className="divide-y divide-neutral-200 overflow-hidden rounded-2xl border border-neutral-200 bg-white">
+              {subsModalLedger.timeline.map((entry) => {
+                const isEditing = editingFy === entry.fyCode
+                const isPaid = entry.state === 'paid'
+                const isWaived = entry.state === 'waived'
+                const isGap = entry.state === 'gap'
+                const isDue = entry.state === 'due_current'
+                const isAdvance = entry.state === 'advance_unpaid'
+
+                return (
+                  <div
+                    key={entry.fyCode}
+                    className={`px-3.5 py-3 ${isGap
+                      ? 'bg-rose-50/40'
+                      : isDue
+                        ? 'bg-amber-50/40'
+                        : isAdvance
+                          ? 'bg-neutral-50/60'
+                          : 'bg-white'
+                      }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-extrabold text-neutral-950">
+                            {entry.rangeLabel}
+                          </span>
+                          {isPaid && (
+                            <StatusBadge tone="emerald">
+                              ₹{entry.record?.amountPaid.toLocaleString('en-IN')}
+                              {entry.record?.receiptNo ? ` · #${entry.record.receiptNo}` : ''}
+                            </StatusBadge>
+                          )}
+                          {isWaived && <StatusBadge tone="sky">Waived</StatusBadge>}
+                          {isDue && (
+                            <StatusBadge tone="amber">
+                              Due · ₹{entry.expectedAmount.toLocaleString('en-IN')}
+                            </StatusBadge>
+                          )}
+                          {isGap && (
+                            <StatusBadge tone="rose">
+                              Gap · ₹{entry.expectedAmount.toLocaleString('en-IN')}
+                            </StatusBadge>
+                          )}
+                          {isAdvance && <StatusBadge tone="neutral">Advance</StatusBadge>}
+                        </div>
+                        {entry.record?.notes && (
+                          <div className="mt-0.5 text-xs text-neutral-600">
+                            {entry.record.notes}
+                          </div>
+                        )}
+                      </div>
+
+                      {canManage && !isEditing && (
+                        <div className="flex items-center gap-1.5">
+                          {isPaid || isWaived ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  startEditingFy(subsModalMember, entry.fyCode, entry.record)
+                                }
+                                className="inline-flex min-h-9 items-center rounded-lg border border-neutral-300 bg-white px-2.5 text-xs font-bold text-neutral-800 hover:bg-neutral-100"
+                              >
+                                Edit
+                              </button>
+                              {entry.record && (
+                                <button
+                                  type="button"
+                                  disabled={savingSub}
+                                  onClick={() =>
+                                    handleDeleteSubscription(subsModalMember.id, entry.record!.id)
+                                  }
+                                  aria-label={`Delete ${entry.fyCode}`}
+                                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-500 hover:bg-rose-50 hover:text-rose-700"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => startEditingFy(subsModalMember, entry.fyCode, null)}
+                                className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-emerald-700 px-3 text-xs font-bold text-white hover:bg-emerald-800"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                {isAdvance ? 'Pay Advance' : 'Mark Paid'}
+                              </button>
+                              {isGap && (
+                                <button
+                                  type="button"
+                                  disabled={savingSub}
+                                  onClick={() =>
+                                    saveSubscriptionRecord(subsModalMember.id, {
+                                      financialYear: entry.fyCode,
+                                      amountPaid: 0,
+                                      receiptNo: null,
+                                      paymentMode: 'WAIVED',
+                                      notes: 'Exempted / Waived',
+                                    })
+                                  }
+                                  className="inline-flex min-h-9 items-center rounded-lg border border-neutral-300 bg-white px-2.5 text-xs font-bold text-neutral-700 hover:bg-neutral-100"
+                                >
+                                  Waive
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Inline Row Editor (no FY typing!) */}
+                    {canManage && isEditing && (
+                      <div className="mt-3 space-y-2.5 rounded-xl border border-neutral-300 bg-white p-3">
+                        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                          <div>
+                            <FieldLabel htmlFor="inline-rt" className="text-xs">
+                              Receipt No
+                            </FieldLabel>
+                            <TextInput
+                              id="inline-rt"
+                              autoFocus
+                              value={subReceiptNo}
+                              onChange={(e) => setSubReceiptNo(e.target.value)}
+                              placeholder="e.g. 7888"
+                              disabled={subMode === 'WAIVED'}
+                            />
+                          </div>
+                          <div>
+                            <FieldLabel htmlFor="inline-amt" className="text-xs">
+                              Amount (₹)
+                            </FieldLabel>
+                            <TextInput
+                              id="inline-amt"
+                              type="number"
+                              min={0}
+                              value={subMode === 'WAIVED' ? '0' : subAmount}
+                              onChange={(e) => setSubAmount(e.target.value)}
+                              disabled={subMode === 'WAIVED'}
+                            />
+                          </div>
+                          <div className="col-span-2 sm:col-span-1">
+                            <FieldLabel htmlFor="inline-mode" className="text-xs">
+                              Mode
+                            </FieldLabel>
+                            <SelectInput
+                              id="inline-mode"
+                              value={subMode}
+                              onChange={(e) =>
+                                setSubMode(
+                                  e.target.value as
+                                  | 'CASH'
+                                  | 'UPI'
+                                  | 'BANK_TRANSFER'
+                                  | 'LEGACY'
+                                  | 'WAIVED',
+                                )
+                              }
+                            >
+                              <option value="CASH">Cash</option>
+                              <option value="UPI">UPI</option>
+                              <option value="BANK_TRANSFER">Bank Transfer</option>
+                              <option value="LEGACY">Legacy Sheet</option>
+                              <option value="WAIVED">Waived / Exempt</option>
+                            </SelectInput>
+                          </div>
+                        </div>
+                        <TextInput
+                          aria-label="Notes"
+                          value={subNotes}
+                          onChange={(e) => setSubNotes(e.target.value)}
+                          placeholder="Notes (optional, e.g. 6 months pro-rata)"
+                        />
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={savingSub}
+                            onClick={() => setEditingFy(null)}
+                            className="flex-1"
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="success"
+                            size="sm"
+                            loading={savingSub}
+                            onClick={() =>
+                              saveSubscriptionRecord(subsModalMember.id, {
+                                financialYear: entry.fyCode,
+                                amountPaid: subMode === 'WAIVED' ? 0 : Number(subAmount) || 0,
+                                receiptNo: subMode === 'WAIVED' ? null : subReceiptNo || null,
+                                paymentMode: subMode,
+                                notes: subNotes || null,
+                              })
+                            }
+                            className="flex-[1.5]"
+                          >
+                            Save {entry.shortLabel}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+
+            {/* Add an earlier year without typing FY codes */}
             {canManage && (
-              <div className="space-y-3 rounded-2xl border border-neutral-200 bg-neutral-50 p-4">
-                <div className="text-xs font-extrabold uppercase tracking-wide text-neutral-600">
-                  Record / Update Subscription
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <FieldLabel htmlFor="qsub-fy">Financial Year</FieldLabel>
-                    <TextInput
-                      id="qsub-fy"
-                      value={subFy}
-                      onChange={(e) => setSubFy(e.target.value)}
-                      placeholder="FY26-27"
-                    />
-                  </div>
-                  <div>
-                    <FieldLabel htmlFor="qsub-amt">Amount (₹)</FieldLabel>
-                    <TextInput
-                      id="qsub-amt"
-                      type="number"
-                      min={0}
-                      value={subAmount}
-                      onChange={(e) => setSubAmount(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <FieldLabel htmlFor="qsub-rt">Receipt No (Rt No)</FieldLabel>
-                    <TextInput
-                      id="qsub-rt"
-                      autoFocus
-                      value={subReceiptNo}
-                      onChange={(e) => setSubReceiptNo(e.target.value)}
-                      placeholder="e.g. 7888"
-                    />
-                  </div>
-                  <div>
-                    <FieldLabel htmlFor="qsub-mode">Payment Mode</FieldLabel>
-                    <SelectInput
-                      id="qsub-mode"
-                      value={subMode}
-                      onChange={(e) =>
-                        setSubMode(e.target.value as 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'LEGACY')
-                      }
-                    >
-                      <option value="CASH">Cash</option>
-                      <option value="UPI">UPI</option>
-                      <option value="BANK_TRANSFER">Bank Transfer</option>
-                      <option value="LEGACY">Legacy Sheet</option>
-                    </SelectInput>
-                  </div>
-                </div>
-                <div>
-                  <FieldLabel htmlFor="qsub-notes">Notes (Optional)</FieldLabel>
-                  <TextInput
-                    id="qsub-notes"
-                    value={subNotes}
-                    onChange={(e) => setSubNotes(e.target.value)}
-                    placeholder="e.g. 6 months pro-rata"
-                  />
-                </div>
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-neutral-300 bg-neutral-50 p-3">
+                <SelectInput
+                  aria-label="Select earlier financial year"
+                  value={extraEarlierFy}
+                  onChange={(e) => setExtraEarlierFy(e.target.value)}
+                  className="flex-1"
+                >
+                  <option value="">+ Record an earlier year…</option>
+                  {selectableFys
+                    .filter((fy) => !subsModalLedger.timeline.some((t) => t.fyCode === fy.code))
+                    .map((fy) => (
+                      <option key={fy.code} value={fy.code}>
+                        {formatFinancialYearRange(fy.code)}
+                      </option>
+                    ))}
+                </SelectInput>
                 <Button
                   type="button"
-                  variant="success"
-                  fullWidth
-                  loading={savingSub}
-                  onClick={() => handleSaveSubscription(subsModalMember.id)}
+                  variant="secondary"
+                  size="sm"
+                  disabled={!extraEarlierFy || savingSub}
+                  onClick={() => {
+                    if (!extraEarlierFy) return
+                    void saveSubscriptionRecord(subsModalMember.id, {
+                      financialYear: extraEarlierFy,
+                      amountPaid: subsModalMember.subscriptionAmount || 240,
+                      receiptNo: null,
+                      paymentMode: 'LEGACY',
+                      notes: null,
+                    })
+                  }}
                 >
-                  {!savingSub && <CheckCircle2 className="h-4 w-4" />}
-                  Save {subFy} Receipt
+                  Add Year
                 </Button>
               </div>
             )}
+          </div>
+        </ModalShell>
+      )}
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs font-extrabold uppercase tracking-wide text-neutral-600">
-                <span>Subscription History ({subsModalMember.subscriptions.length})</span>
-                {canManage && subsModalMember.subscriptions.length > 0 && (
-                  <span className="font-semibold normal-case text-neutral-500">
-                    Tap a row to edit
-                  </span>
-                )}
-              </div>
+      {/* SEND SUBSCRIPTION REMINDER MODAL */}
+      {remindMember && remindLedger && (
+        <ModalShell
+          title="Subscription Reminder"
+          subtitle={`${remindMember.title ? `${remindMember.title} ` : ''}${remindMember.fullName}${remindMember.refNo ? ` · REF #${remindMember.refNo}` : ''}`}
+          onClose={() => setRemindMemberId(null)}
+          disableClose={sendingReminder}
+          maxWidthClass="max-w-lg"
+        >
+          {(() => {
+            const displayName = `${remindMember.title ? `${remindMember.title} ` : ''}${remindMember.fullName}`
+            const assignedHandler = remindMember.handlerId
+              ? handlers.find((h) => h.id === remindMember.handlerId) || null
+              : null
+            const reminderContact = assignedHandler
+              ? {
+                name: assignedHandler.name,
+                phone: assignedHandler.phone,
+                email: assignedHandler.email,
+              }
+              : currentUser
+            const reminderText = buildSubscriptionReminderText({
+              memberName: displayName,
+              refNo: remindMember.refNo,
+              handlerName: remindMember.handlerName,
+              senderContact: reminderContact,
+              unpaidYears: remindLedger.unpaidYears,
+              subscriptionAmount: remindMember.subscriptionAmount,
+              totalArrearsAmount: remindLedger.totalArrearsAmount,
+            })
+            const waHref = remindMember.phone
+              ? `https://wa.me/${normalizeWaDigits(remindMember.phone)}?text=${encodeURIComponent(reminderText)}`
+              : null
 
-              {subsModalMember.subscriptions.length === 0 ? (
-                <p className="rounded-2xl border border-dashed border-neutral-300 py-6 text-center text-sm text-neutral-600">
-                  No subscription records logged yet.
-                </p>
-              ) : (
-                <div className="divide-y divide-neutral-200 rounded-2xl border border-neutral-200 bg-white">
-                  {subsModalMember.subscriptions.map((s) => (
-                    <div
-                      key={s.id}
-                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm"
-                    >
+            return (
+              <div className="space-y-4">
+                {/* Arrears Breakdown */}
+                <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-sm text-amber-950">
+                  <div className="flex items-center justify-between font-extrabold">
+                    <span>
+                      {remindLedger.unpaidYears.length} Pending{' '}
+                      {remindLedger.unpaidYears.length === 1 ? 'Year' : 'Years'}
+                    </span>
+                    <span className="text-base tabular-nums">
+                      ₹{remindLedger.totalArrearsAmount.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {remindLedger.unpaidYears.map((fy) => (
+                      <span
+                        key={fy}
+                        className="rounded-lg bg-white/80 px-2 py-0.5 text-xs font-bold text-amber-900"
+                      >
+                        {formatFinancialYearRange(fy)}
+                      </span>
+                    ))}
+                  </div>
+                  {remindMember.lastReminderSentAt && (
+                    <div className="mt-2 text-xs font-semibold text-amber-800">
+                      Last reminded:{' '}
+                      {new Date(remindMember.lastReminderSentAt).toLocaleDateString('en-IN', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                      {remindMember.lastReminderChannel
+                        ? ` via ${remindMember.lastReminderChannel}`
+                        : ''}
+                    </div>
+                  )}
+                </div>
+
+                {/* Direct Contact Info */}
+                <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-3.5 text-sm">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-neutral-500">
+                      Member Contact
+                    </span>
+                    {canManage && (
                       <button
                         type="button"
-                        disabled={!canManage}
-                        onClick={() => loadSubIntoForm(s)}
-                        className="min-w-0 flex-1 text-left disabled:cursor-default"
+                        onClick={() => {
+                          const target = remindMember
+                          setRemindMemberId(null)
+                          openMemberModal(target)
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-bold text-neutral-700 hover:bg-neutral-200/70"
                       >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-extrabold text-neutral-950">
-                            {s.financialYear}
-                          </span>
-                          <span className="font-bold text-emerald-700 tabular-nums">
-                            ₹{s.amountPaid.toLocaleString('en-IN')}
-                          </span>
-                          {s.receiptNo && (
-                            <span className="rounded-md bg-neutral-100 px-2 py-0.5 text-xs font-bold text-neutral-700 tabular-nums">
-                              Rt #{s.receiptNo}
-                            </span>
-                          )}
-                        </div>
-                        {s.notes && (
-                          <div className="mt-0.5 text-xs text-neutral-600">{s.notes}</div>
-                        )}
+                        <Edit3 className="h-3 w-3" />
+                        Edit
                       </button>
-                      {canManage && (
-                        <button
-                          type="button"
-                          disabled={savingSub}
-                          onClick={() => handleDeleteSubscription(subsModalMember.id, s.id)}
-                          aria-label={`Delete ${s.financialYear} record`}
-                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-neutral-500 hover:bg-rose-50 hover:text-rose-700"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
+                    )}
+                  </div>
+
+                  <div className="space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2 text-neutral-700">
+                        <Phone className="h-3.5 w-3.5 shrink-0 text-neutral-500" />
+                        {remindMember.phone ? (
+                          <a
+                            href={`tel:${remindMember.phone.replace(/[^\d+]/g, '')}`}
+                            className="truncate font-bold text-neutral-900 hover:underline"
+                          >
+                            {remindMember.phone}
+                          </a>
+                        ) : (
+                          <span className="italic text-neutral-400">No phone on file</span>
+                        )}
+                      </div>
                     </div>
-                  ))}
+
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2 text-neutral-700">
+                        <Mail className="h-3.5 w-3.5 shrink-0 text-neutral-500" />
+                        {remindMember.email ? (
+                          <a
+                            href={`mailto:${remindMember.email}`}
+                            className="truncate font-bold text-neutral-900 hover:underline"
+                          >
+                            {remindMember.email}
+                          </a>
+                        ) : (
+                          <span className="italic text-neutral-400">No email on file</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {remindMember.address && (
+                      <div className="flex items-start gap-2 text-neutral-700">
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-neutral-500" />
+                        <span className="leading-snug text-neutral-700">
+                          {remindMember.address}
+                        </span>
+                      </div>
+                    )}
+
+                    {remindMember.handlerName && (
+                      <div className="flex items-center gap-2 border-t border-neutral-200/80 pt-2 text-neutral-600">
+                        <Users className="h-3.5 w-3.5 shrink-0 text-neutral-500" />
+                        <span>
+                          C/Member:{' '}
+                          <span className="font-bold text-neutral-900">
+                            {remindMember.handlerName}
+                          </span>
+                        </span>
+                      </div>
+                    )}
+
+
+                    {remindMember.phone && (
+                      <a
+                        href={`tel:${remindMember.phone.replace(/[^\d+]/g, '')}`}
+                        className="inline-flex shrink-0 w-full items-center justify-center gap-1 rounded-lg p-3 text-xs font-bold text-neutral-100 bg-neutral-900 hover:bg-neutral-800"
+                      >
+                        <Phone className="h-3 w-3" />
+                        Call
+                      </a>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
-          </div>
+
+                {/* Message Preview */}
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <FieldLabel className="mb-0">Message Preview</FieldLabel>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(reminderText)
+                        setCopiedReminder(true)
+                        setTimeout(() => setCopiedReminder(false), 2000)
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-neutral-700 hover:bg-neutral-100"
+                    >
+                      {copiedReminder ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-700" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      {copiedReminder ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                  <pre className="whitespace-pre-wrap rounded-xl border border-neutral-200 bg-neutral-50 p-3 font-sans text-xs leading-relaxed text-neutral-800">
+                    {reminderText}
+                  </pre>
+                </div>
+
+                {/* Contact Missing Hint */}
+                {!remindMember.email && !remindMember.phone && (
+                  <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-900">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" />
+                    <span>
+                      No phone or email on file for this member. Edit their profile to add contact
+                      details, or copy the message above.
+                    </span>
+                  </div>
+                )}
+
+                {/* Email Action */}
+                <div className="space-y-2">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    fullWidth
+                    loading={sendingReminder}
+                    disabled={!remindMember.email}
+                    onClick={() => handleSendReminder([remindMember.id], 'email')}
+                  >
+                    {!sendingReminder && <Mail className="h-4 w-4" />}
+                    {remindMember.email
+                      ? `Send Email`
+                      : 'No Email on File'}
+                  </Button>
+
+                  {/* WhatsApp Actions (Gated by Super Admin Portal Settings) */}
+                  {whatsappRemindersEnabled ? (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <a
+                        href={waHref || '#'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-disabled={!waHref}
+                        onClick={(e) => {
+                          if (!waHref) {
+                            e.preventDefault()
+                            return
+                          }
+                          void handleSendReminder([remindMember.id], 'wa_manual')
+                        }}
+                        className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border px-4 text-sm font-bold transition ${waHref
+                          ? 'border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800'
+                          : 'pointer-events-none border-neutral-200 bg-neutral-100 text-neutral-400'
+                          }`}
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        {waHref ? 'Open WhatsApp' : 'No Phone on File'}
+                      </a>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={!remindMember.phone || sendingReminder}
+                        onClick={() => handleSendReminder([remindMember.id], 'whatsapp')}
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        Send via WA API
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs font-semibold text-neutral-600">
+                      WhatsApp reminders are disabled. A Super Admin can enable them in{' '}
+                      <span className="font-bold text-neutral-900">/admin → Portal Settings</span>.
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          })()}
         </ModalShell>
       )}
 
@@ -1035,7 +1886,18 @@ export function MembersClient({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div>
+              <FieldLabel htmlFor="m-nick">Nickname (Optional)</FieldLabel>
+              <TextInput
+                id="m-nick"
+                disabled={!canManage}
+                value={formNickname}
+                onChange={(e) => setFormNickname(e.target.value)}
+                placeholder="e.g. Kenny, Sonny, etc."
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <FieldLabel htmlFor="m-subs">Annual Subs (₹)</FieldLabel>
                 <TextInput
@@ -1059,6 +1921,22 @@ export function MembersClient({
                   {handlers.map((h) => (
                     <option key={h.id} value={String(h.id)}>
                       {h.name}
+                    </option>
+                  ))}
+                </SelectInput>
+              </div>
+              <div>
+                <FieldLabel htmlFor="m-joined">Member Since</FieldLabel>
+                <SelectInput
+                  id="m-joined"
+                  disabled={!canManage}
+                  value={formJoinedFy}
+                  onChange={(e) => setFormJoinedFy(e.target.value)}
+                >
+                  <option value="">Auto (Earliest Receipt)</option>
+                  {selectableFys.map((fy) => (
+                    <option key={fy.code} value={fy.code}>
+                      {formatFinancialYearShort(fy.code)} (Apr {fy.startYear})
                     </option>
                   ))}
                 </SelectInput>

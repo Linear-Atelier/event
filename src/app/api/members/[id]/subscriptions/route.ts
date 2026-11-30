@@ -35,15 +35,16 @@ export async function POST(
       )
     }
 
-    const amountPaid = Math.max(0, Number(body.amountPaid) || 0)
-    const receiptNo = body.receiptNo ? String(body.receiptNo).trim() : null
-    const paidAt = body.paidAt ? String(body.paidAt).trim() : new Date().toISOString()
     const paymentMode =
       body.paymentMode === 'UPI' ||
       body.paymentMode === 'BANK_TRANSFER' ||
-      body.paymentMode === 'LEGACY'
+      body.paymentMode === 'LEGACY' ||
+      body.paymentMode === 'WAIVED'
         ? body.paymentMode
         : 'CASH'
+    const amountPaid = paymentMode === 'WAIVED' ? 0 : Math.max(0, Number(body.amountPaid) || 0)
+    const receiptNo = body.receiptNo ? String(body.receiptNo).trim() : null
+    const paidAt = body.paidAt ? String(body.paidAt).trim() : new Date().toISOString()
     const notes = body.notes ? String(body.notes).trim() : null
 
     const payload = await getPayload({ config })

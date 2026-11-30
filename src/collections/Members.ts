@@ -45,6 +45,9 @@ export const Members: CollectionConfig = {
         if (typeof data.phone === 'string') {
           data.phone = data.phone.trim() || null
         }
+        if (typeof data.nickname === 'string') {
+          data.nickname = data.nickname.trim() || null
+        }
         if (data.isInactive) {
           data.subsStatus = 'inactive'
         }
@@ -126,6 +129,15 @@ export const Members: CollectionConfig = {
       ],
     },
     {
+      name: 'nickname',
+      type: 'text',
+      label: 'Nickname',
+      index: true,
+      admin: {
+        description: 'Optional pet name / commonly known name.',
+      },
+    },
+    {
       type: 'row',
       fields: [
         {
@@ -171,6 +183,11 @@ export const Members: CollectionConfig = {
           relationTo: 'users',
           label: 'C/Member (Handler)',
           index: true,
+          filterOptions: {
+            roles: {
+              in: ['member_manager'],
+            },
+          },
           admin: {
             width: '50%',
             description: 'Committee Member point of contact for this member.',
@@ -215,6 +232,16 @@ export const Members: CollectionConfig = {
       label: 'Address',
     },
     {
+      name: 'joinedFy',
+      type: 'text',
+      label: 'Member Since (FY)',
+      admin: {
+        position: 'sidebar',
+        description:
+          'Optional April–March FY code (e.g. FY20-21). Defaults to earliest paid subscription if blank.',
+      },
+    },
+    {
       name: 'isInactive',
       type: 'checkbox',
       label: 'Manually Inactive',
@@ -241,6 +268,22 @@ export const Members: CollectionConfig = {
     {
       name: 'subsPaidUntil',
       type: 'date',
+      admin: {
+        position: 'sidebar',
+      },
+    },
+    {
+      name: 'lastReminderSentAt',
+      type: 'date',
+      label: 'Last Reminder Sent',
+      admin: {
+        position: 'sidebar',
+      },
+    },
+    {
+      name: 'lastReminderChannel',
+      type: 'text',
+      label: 'Last Reminder Channel',
       admin: {
         position: 'sidebar',
       },

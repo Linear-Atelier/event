@@ -120,7 +120,7 @@ export const MemberSubscriptions: CollectionConfig = {
     {
       name: 'receiptNo',
       type: 'text',
-      label: 'Receipt No (Rt No)',
+      label: 'Receipt No',
       index: true,
     },
     {
@@ -143,6 +143,7 @@ export const MemberSubscriptions: CollectionConfig = {
         { label: 'UPI', value: 'UPI' },
         { label: 'Bank Transfer', value: 'BANK_TRANSFER' },
         { label: 'Legacy Sheet', value: 'LEGACY' },
+        { label: 'Waived / Exempt', value: 'WAIVED' },
       ],
     },
     {
