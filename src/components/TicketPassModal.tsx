@@ -67,7 +67,7 @@ function QrPassImage({ bookingCode }: { bookingCode: string }) {
       <img
         key={retryCount}
         src={src}
-        alt={`Master QR ${bookingCode}`}
+        alt={`QR ${bookingCode}`}
         onLoad={() => setStatus('loaded')}
         onError={() => setStatus('error')}
         className={`h-56 w-56 transition-opacity duration-200 ${status === 'loaded' ? 'opacity-100' : 'opacity-0'
@@ -107,7 +107,7 @@ export function TicketPassModal({
   return (
     <ModalShell
       tone="dark"
-      title="Master QR Pass"
+      title="QR Pass"
       badge={<StatusBadge tone="emerald">{bookingCode}</StatusBadge>}
       subtitle={`${eventName} · ${holderName} (${totalPax} ${totalPax === 1 ? 'Guest' : 'Guests'})`}
       onClose={onClose}

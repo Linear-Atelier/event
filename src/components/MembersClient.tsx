@@ -2035,7 +2035,7 @@ export function MembersClient({
                   onChange={(e) => setFormInactive(e.target.checked)}
                   className="h-5 w-5 rounded accent-neutral-900"
                 />
-                Manually Inactive
+                Inactive
               </label>
             </div>
 

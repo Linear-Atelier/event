@@ -281,7 +281,7 @@ function buildGlassPassCardSvg(params: {
 
     <rect x="0" y="0" width="${width}" height="${height}" fill="url(#bg)" />
 
-    <text x="${cardPadX}" y="${headerTopY}" fill="#6ee7b7" font-family="Nunito Sans, Segoe UI, Arial, sans-serif" font-size="16" font-weight="800" letter-spacing="1.6">MASTER QR PASS</text>
+    <text x="${cardPadX}" y="${headerTopY}" fill="#6ee7b7" font-family="Nunito Sans, Segoe UI, Arial, sans-serif" font-size="16" font-weight="800" letter-spacing="1.6">QR PASS</text>
     <text x="${width - cardPadX}" y="${headerTopY}" text-anchor="end" fill="rgba(255,255,255,0.55)" font-family="Nunito Sans, Segoe UI, Arial, sans-serif" font-size="15" font-weight="700" letter-spacing="1.2">AIAIA COCHIN</text>
 
     ${titleSvg}

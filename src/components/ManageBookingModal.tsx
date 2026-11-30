@@ -827,7 +827,7 @@ export function ManageBookingModal({
                       onChange={(e) => setSettleResendPass(e.target.checked)}
                       className="h-6 w-6 rounded accent-neutral-900"
                     />
-                    <span>Send confirmed Master QR pass via WhatsApp &amp; Email</span>
+                    <span>Send confirmed QR pass via WhatsApp &amp; Email</span>
                   </label>
                 )}
 

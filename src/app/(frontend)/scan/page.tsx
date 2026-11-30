@@ -9,7 +9,9 @@ import {
   canViewEvents,
   canViewFinance,
   canViewHome,
+  canViewMembers,
   getDefaultRouteForUser,
+  getUserRoles,
 } from '@/access/roles'
 import { getServerUser } from '@/lib/auth'
 import { isEventPast, isScanAllowedForEventDate } from '@/lib/event-date'
@@ -45,11 +47,14 @@ export default async function GateScanPage(props: {
   const initialEventId = sp.eventId ? Number(sp.eventId) : nextUpcomingEvent?.id || null
   const canScan = true
   const isSuperAdmin = canAccessAdmin(user)
+  const roles = getUserRoles(user)
+  const isGateStaffOnly = roles.length === 1 && roles[0] === 'gate_staff'
   const hasBottomNav =
     canViewHome(user) ||
     canViewEvents(user) ||
     canBookTickets(user) ||
-    canViewFinance(user)
+    canViewFinance(user) ||
+    canViewMembers(user)
 
   return (
     <div className="min-h-screen w-full bg-neutral-950 text-white">
@@ -67,6 +72,7 @@ export default async function GateScanPage(props: {
           initialEventId={initialEventId}
           canScan={canScan}
           isSuperAdmin={isSuperAdmin}
+          isGateStaffOnly={isGateStaffOnly}
           hasBottomNav={hasBottomNav}
         />
       </main>

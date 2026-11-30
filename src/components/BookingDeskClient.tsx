@@ -1323,10 +1323,9 @@ export function BookingDeskClient({
                     />
                   </div>
                   <div>
-                    <FieldLabel tone="dark">Email *</FieldLabel>
+                    <FieldLabel tone="dark">Email</FieldLabel>
                     <TextInput
                       type="email"
-                      required
                       value={email}
                       onChange={(e) => {
                         setEmail(e.target.value)

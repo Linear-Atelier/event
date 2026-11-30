@@ -256,7 +256,7 @@ export const Members: CollectionConfig = {
     {
       name: 'isInactive',
       type: 'checkbox',
-      label: 'Manually Inactive',
+      label: 'Inactive',
       defaultValue: false,
       admin: {
         position: 'sidebar',

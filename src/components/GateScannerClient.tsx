@@ -68,6 +68,7 @@ interface GateScannerClientProps {
   initialEventId: number | null
   canScan: boolean
   isSuperAdmin?: boolean
+  isGateStaffOnly?: boolean
   hasBottomNav?: boolean
 }
 
@@ -76,6 +77,7 @@ export function GateScannerClient({
   initialEventId,
   canScan,
   isSuperAdmin = false,
+  isGateStaffOnly = false,
   hasBottomNav = false,
 }: GateScannerClientProps) {
   const router = useRouter()
@@ -848,7 +850,7 @@ export function GateScannerClient({
               Start Camera
             </button>
             <p className="mt-3 text-sm font-medium text-neutral-300">
-              Tap to scan Master QR passes offline
+              Tap to scan QR passes
             </p>
             {cameraError && (
               <p className="mt-2 max-w-sm text-sm font-semibold text-rose-400">{cameraError}</p>
@@ -873,21 +875,23 @@ export function GateScannerClient({
           </div>
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-neutral-400">Device: {deviceId}</span>
-            <button
-              type="button"
-              onClick={async () => {
-                stopCamera()
-                await fetch('/api/users/logout', { method: 'POST', credentials: 'include' })
-                router.push('/login')
-                router.refresh()
-              }}
-              aria-label="Sign out"
-              title="Sign out"
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 text-xs font-bold text-neutral-200 transition hover:border-rose-500/50 hover:bg-rose-950/60 hover:text-rose-200"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Sign out</span>
-            </button>
+            {isGateStaffOnly && (
+              <button
+                type="button"
+                onClick={async () => {
+                  stopCamera()
+                  await fetch('/api/users/logout', { method: 'POST', credentials: 'include' })
+                  router.push('/login')
+                  router.refresh()
+                }}
+                aria-label="Sign out"
+                title="Sign out"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 text-xs font-bold text-neutral-200 transition hover:border-rose-500/50 hover:bg-rose-950/60 hover:text-rose-200"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Sign out</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1149,7 +1153,7 @@ export function GateScannerClient({
                         : activeSlots.every((s) => Boolean(s.checkedInAt))
                           ? `Collect ₹${activeBooking.totalAmount.toLocaleString('en-IN')}`
                           : `Collect ₹${activeBooking.totalAmount.toLocaleString('en-IN')} & Check In`
-                    : 'Confirm & Lock Check-In'}
+                    : 'Check-In'}
               </Button>
             </div>
           }
