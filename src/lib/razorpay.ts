@@ -95,7 +95,9 @@ export async function createRazorpayPaymentLink(params: {
       currency: 'INR',
       accept_partial: false,
       expire_by: razorpayExpireBy,
-      reference_id: (params.referenceId || params.bookingCode).slice(0, 40),
+      reference_id: (
+        params.referenceId || `${params.bookingCode}-${Date.now().toString(36)}`
+      ).slice(0, 40),
       description: (
         params.description ||
         `${params.eventName} · ${params.bookingCode} (${params.totalPax} Pax)`

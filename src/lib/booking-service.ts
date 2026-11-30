@@ -554,6 +554,7 @@ export async function createFullBooking(input: CreateBookingInput) {
         },
       })
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Unknown error'
       // Roll back the hold immediately so tables/attendees are not stranded
       await payload.update({
         collection: 'bookings',
@@ -561,7 +562,7 @@ export async function createFullBooking(input: CreateBookingInput) {
         overrideAccess: true,
         data: {
           status: 'cancelled',
-          notes: `[Cancelled: Razorpay payment link creation failed]`,
+          notes: `[Cancelled: Razorpay payment link creation failed — ${errMsg}]`,
         },
       })
       throw err
