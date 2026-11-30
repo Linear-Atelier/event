@@ -13,8 +13,7 @@ import {
 const VALID_STATUSES = new Set<MemberStatusFilter>([
   'all',
   'active',
-  'due_current',
-  'has_gaps',
+  'due',
   'inactive',
   'youth',
 ])

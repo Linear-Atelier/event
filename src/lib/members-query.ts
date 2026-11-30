@@ -7,14 +7,14 @@ import type { User } from '@/payload-types'
 export type MemberStatusFilter =
   | 'all'
   | 'active'
-  | 'due_current'
-  | 'has_gaps'
+  | 'due'
   | 'inactive'
   | 'youth'
 
 export interface MembersPageStats {
   total: number
   active: number
+  due: number
   dueCurrent: number
   hasGaps: number
   inactive: number
@@ -149,6 +149,7 @@ export async function fetchMembersPage(params: {
 
   // Compute scope-wide stats + filter matches
   let active = 0
+  let due = 0
   let dueCurrent = 0
   let hasGaps = 0
   let inactive = 0
@@ -174,6 +175,7 @@ export async function fetchMembersPage(params: {
     if (m.subsStatus === 'active') active += 1
     else if (m.subsStatus === 'inactive') inactive += 1
 
+    if (ledger.unpaidYears.length > 0) due += 1
     if (ledger.unpaidCurrentFy) dueCurrent += 1
     if (ledger.gapYears.length > 0) hasGaps += 1
     totalArrears += ledger.totalArrearsAmount
@@ -187,8 +189,7 @@ export async function fetchMembersPage(params: {
     }
 
     if (statusFilter === 'active' && m.subsStatus !== 'active') continue
-    if (statusFilter === 'due_current' && !ledger.unpaidCurrentFy) continue
-    if (statusFilter === 'has_gaps' && ledger.gapYears.length === 0) continue
+    if (statusFilter === 'due' && ledger.unpaidYears.length === 0) continue
     if (statusFilter === 'inactive' && m.subsStatus !== 'inactive') continue
     if (statusFilter === 'youth' && !m.youth) continue
 
@@ -228,6 +229,7 @@ export async function fetchMembersPage(params: {
     stats: {
       total: allRows.length,
       active,
+      due,
       dueCurrent,
       hasGaps,
       inactive,

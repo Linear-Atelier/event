@@ -844,10 +844,10 @@ export function MembersClient({
             progressPct: stats.activePct,
           },
           {
-            label: 'Due & Gaps',
-            value: stats.dueCurrent,
-            sub: `${stats.hasGaps} with past gaps`,
-            tone: stats.dueCurrent > 0 || stats.hasGaps > 0 ? 'amber' : 'default',
+            label: 'Payment Due',
+            value: stats.due,
+            sub: `${stats.dueCurrent} for ${formatFinancialYearShort(currentFyCode)} · ${stats.hasGaps} past`,
+            tone: stats.due > 0 ? 'amber' : 'default',
           },
           {
             label: `${formatFinancialYearShort(currentFyCode)} Subs`,
@@ -939,11 +939,7 @@ export function MembersClient({
               [
                 { key: 'all', label: `All (${stats.total})` },
                 { key: 'active', label: `Active (${stats.active})` },
-                {
-                  key: 'due_current',
-                  label: `Due ${formatFinancialYearShort(currentFyCode)} (${stats.dueCurrent})`,
-                },
-                { key: 'has_gaps', label: `Has Gaps (${stats.hasGaps})` },
+                { key: 'due', label: `Payment Due (${stats.due})` },
                 { key: 'inactive', label: `Inactive (${stats.inactive})` },
                 { key: 'youth', label: `Youth (${stats.youth})` },
               ] as const
@@ -984,7 +980,7 @@ export function MembersClient({
           </div>
 
           {canManage &&
-            (statusFilter === 'due_current' || statusFilter === 'has_gaps') &&
+            statusFilter === 'due' &&
             matchingEmailDueIds.length > 0 && (
               <Button
                 type="button"
