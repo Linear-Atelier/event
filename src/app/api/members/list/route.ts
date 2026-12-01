@@ -15,6 +15,7 @@ const VALID_STATUSES = new Set<MemberStatusFilter>([
   'active',
   'due',
   'inactive',
+  'archived',
   'youth',
 ])
 

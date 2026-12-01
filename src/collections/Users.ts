@@ -14,6 +14,7 @@ export const Users: CollectionConfig = {
     defaultColumns: ['name', 'email', 'phone', 'roles'],
   },
   auth: {
+    tokenExpiration: 60 * 60 * 24, // 24 hours
     forgotPassword: {
       generateEmailSubject: () => 'Reset your AIAIA Cochin Committee Portal password',
       generateEmailHTML: (args) => {

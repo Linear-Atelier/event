@@ -101,7 +101,7 @@ export async function POST(request: Request) {
             subscriptionAmount: row.subscriptionAmount,
             handler: handlerId ?? null,
             youth: false,
-            isInactive: false,
+            isArchived: false,
             subsStatus: 'arrears',
           },
           context: { skipMemberSubsRecompute: true },

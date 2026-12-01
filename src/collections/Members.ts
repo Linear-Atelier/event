@@ -48,7 +48,7 @@ export const Members: CollectionConfig = {
         if (typeof data.nickname === 'string') {
           data.nickname = data.nickname.trim() || null
         }
-        if (data.isInactive) {
+        if (data.isArchived) {
           data.subsStatus = 'inactive'
         }
         return data
@@ -57,7 +57,11 @@ export const Members: CollectionConfig = {
     afterChange: [
       async ({ doc, previousDoc, req, context }) => {
         if (context?.skipMemberSubsRecompute) return doc
-        if (previousDoc && Boolean(doc.isInactive) !== Boolean(previousDoc.isInactive)) {
+        if (
+          previousDoc &&
+          (Boolean(doc.isArchived) !== Boolean(previousDoc.isArchived) ||
+            (doc.joinedFy || null) !== (previousDoc.joinedFy || null))
+        ) {
           await recomputeMemberSubsStatus(req.payload, Number(doc.id), req)
         }
         return doc
@@ -254,13 +258,14 @@ export const Members: CollectionConfig = {
       },
     },
     {
-      name: 'isInactive',
+      name: 'isArchived',
       type: 'checkbox',
-      label: 'Inactive',
+      label: 'Archive Member',
       defaultValue: false,
       admin: {
         position: 'sidebar',
-        description: 'Overrides automatic FY status (e.g. left branch or deceased).',
+        description:
+          'Member resigned, deceased, or left branch — locks profile fields and excludes from arrears & reminders.',
       },
     },
     {

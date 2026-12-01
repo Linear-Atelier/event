@@ -12,6 +12,7 @@ import {
   Copy,
   Download,
   Edit3,
+  Edit3Icon,
   Loader2,
   Mail,
   MapPin,
@@ -87,7 +88,7 @@ export interface MemberRow {
   youth: boolean
   spouseOfMember: boolean
   childOfMember: boolean
-  isInactive: boolean
+  isArchived: boolean
   joinedFy: string | null
   subsStatus: 'active' | 'arrears' | 'inactive'
   subsPaidUntil: string | null
@@ -200,7 +201,7 @@ export function MembersClient({
   const [formYouth, setFormYouth] = useState(false)
   const [formSpouseOfMember, setFormSpouseOfMember] = useState(false)
   const [formChildOfMember, setFormChildOfMember] = useState(false)
-  const [formInactive, setFormInactive] = useState(false)
+  const [formArchived, setFormArchived] = useState(false)
   const [savingMember, setSavingMember] = useState(false)
   const [memberError, setMemberError] = useState<string | null>(null)
 
@@ -227,7 +228,7 @@ export function MembersClient({
           subscriptionAmount: m.subscriptionAmount,
           subscriptions: m.subscriptions,
           currentFyCode,
-          isInactive: m.isInactive,
+          isArchived: m.isArchived,
         }),
       )
     }
@@ -371,7 +372,7 @@ export function MembersClient({
       setFormYouth(false)
       setFormSpouseOfMember(false)
       setFormChildOfMember(false)
-      setFormInactive(false)
+      setFormArchived(false)
     } else {
       setFormMemberCode(target.memberCode || '')
       setFormRefNo(target.refNo || '')
@@ -389,7 +390,7 @@ export function MembersClient({
       setFormYouth(target.youth)
       setFormSpouseOfMember(target.spouseOfMember)
       setFormChildOfMember(target.childOfMember)
-      setFormInactive(target.isInactive)
+      setFormArchived(target.isArchived)
     }
   }
 
@@ -422,7 +423,7 @@ export function MembersClient({
           youth: formYouth,
           spouseOfMember: formSpouseOfMember,
           childOfMember: formChildOfMember,
-          isInactive: formInactive,
+          isArchived: formArchived,
         }),
       })
       const data = await res.json()
@@ -456,7 +457,7 @@ export function MembersClient({
         youth: Boolean(saved.youth),
         spouseOfMember: Boolean(saved.spouseOfMember),
         childOfMember: Boolean(saved.childOfMember),
-        isInactive: Boolean(saved.isInactive),
+        isArchived: Boolean(saved.isArchived),
         joinedFy: saved.joinedFy || null,
         subsStatus: saved.subsStatus,
         subsPaidUntil: saved.subsPaidUntil || null,
@@ -793,7 +794,7 @@ export function MembersClient({
   }
 
   function renderUnpaidYears(m: MemberRow, ledger: MemberLedgerSummary) {
-    if (m.isInactive) {
+    if (m.isArchived) {
       return <span className="text-xs font-medium text-neutral-400">—</span>
     }
     if (ledger.unpaidYears.length === 0) {
@@ -834,7 +835,7 @@ export function MembersClient({
           {
             label: 'Members',
             value: stats.total,
-            sub: `${stats.youth} youth · ${stats.inactive} inactive`,
+            sub: `${stats.youth} youth · ${stats.inactive} inactive${stats.archived > 0 ? ` · ${stats.archived} archived` : ''}`,
           },
           {
             label: `Active (${formatFinancialYearShort(currentFyCode)})`,
@@ -941,6 +942,7 @@ export function MembersClient({
                 { key: 'active', label: `Active (${stats.active})` },
                 { key: 'due', label: `Payment Due (${stats.due})` },
                 { key: 'inactive', label: `Inactive (${stats.inactive})` },
+                { key: 'archived', label: `Archived (${stats.archived})` },
                 { key: 'youth', label: `Youth (${stats.youth})` },
               ] as const
             ).map((pill) => (
@@ -1033,9 +1035,12 @@ export function MembersClient({
                         {m.handlerName && <span>· C/M: {m.handlerName}</span>}
                       </div>
                     </div>
-                    <StatusBadge tone={statusTone(m.subsStatus)}>
-                      {m.subsStatus.toUpperCase()}
-                    </StatusBadge>
+                    <div className="flex flex-col gap-0.5">
+                      <StatusBadge tone={m.isArchived ? 'neutral' : statusTone(m.subsStatus)}>
+                        {m.isArchived ? 'ARCHIVED' : m.subsStatus.toUpperCase()}
+                      </StatusBadge>
+                      {!m.isArchived && (m.subsStatus === 'inactive' || ledger.isAutoInactive)}
+                    </div>
                   </div>
 
                   {/* Unpaid Years (if any) */}
@@ -1116,9 +1121,9 @@ export function MembersClient({
             <tr>
               <th className="px-4 py-3.5">REF / Code</th>
               <th className="px-4 py-3.5">Member</th>
+              <th className="px-4 py-3.5">Status</th>
               <th className="px-4 py-3.5">C/Member</th>
               <th className="px-4 py-3.5">Payment Due</th>
-              <th className="px-4 py-3.5">Status</th>
               <th className="px-4 py-3.5">Actions</th>
             </tr>
           </thead>
@@ -1150,6 +1155,18 @@ export function MembersClient({
                       ₹{m.subscriptionAmount}/yr{m.phone ? ` · ${m.phone}` : ''}
                     </div>
                   </td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-col items-start gap-0.5">
+                      <StatusBadge tone={m.isArchived ? 'neutral' : statusTone(m.subsStatus)}>
+                        {m.isArchived ? 'ARCHIVED' : m.subsStatus.toUpperCase()}
+                      </StatusBadge>
+                      {!m.isArchived && (m.subsStatus === 'inactive' || ledger.isAutoInactive) && (
+                        <span className="text-[10px] font-semibold text-neutral-500">
+                          3+ yrs unpaid
+                        </span>
+                      )}
+                    </div>
+                  </td>
                   <td className="px-4 py-3 text-sm font-medium text-neutral-700">
                     {m.handlerName || <span className="text-neutral-400">Unassigned</span>}
                   </td>
@@ -1164,23 +1181,7 @@ export function MembersClient({
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <StatusBadge tone={statusTone(m.subsStatus)}>
-                      {m.subsStatus.toUpperCase()}
-                    </StatusBadge>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => openSubsModal(m)}
-                        className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-bold ${canManage
-                          ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                          : 'bg-neutral-900 text-white hover:bg-neutral-800'
-                          }`}
-                      >
-                        <Receipt className="h-3.5 w-3.5" />
-                        Subs
-                      </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {canManage && hasUnpaid && (
                         <button
                           type="button"
@@ -1189,7 +1190,7 @@ export function MembersClient({
                             setCopiedReminder(false)
                           }}
                           title="Send Subscription Reminder"
-                          className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-2.5 text-xs font-bold text-amber-950 hover:bg-amber-100"
+                          className="w-full inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-2.5 text-xs font-bold text-amber-950 hover:bg-amber-100"
                         >
                           <Bell className="h-3.5 w-3.5" />
                           Remind
@@ -1197,9 +1198,21 @@ export function MembersClient({
                       )}
                       <button
                         type="button"
-                        onClick={() => openMemberModal(m)}
-                        className="inline-flex min-h-10 items-center rounded-xl border border-neutral-300 bg-white px-2.5 text-xs font-bold text-neutral-900 hover:bg-neutral-100"
+                        onClick={() => openSubsModal(m)}
+                        className={`flex-1 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold ${canManage
+                          ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                          : 'bg-neutral-900 text-white hover:bg-neutral-800'
+                          }`}
                       >
+                        <Receipt className="h-3.5 w-3.5" />
+                        Subs
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openMemberModal(m)}
+                        className="flex-1 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-2.5 text-xs font-bold text-neutral-900 hover:bg-neutral-100"
+                      >
+                        <Edit3Icon className="h-3.5 w-3.5" />
                         {canManage ? 'Edit' : 'Details'}
                       </button>
                     </div>
@@ -1227,8 +1240,10 @@ export function MembersClient({
           title="Subscription Ledger"
           subtitle={`${subsModalMember.title ? `${subsModalMember.title} ` : ''}${subsModalMember.fullName}${subsModalMember.refNo ? ` · REF #${subsModalMember.refNo}` : ''}`}
           badge={
-            <StatusBadge tone={statusTone(subsModalMember.subsStatus)}>
-              {subsModalMember.subsStatus.toUpperCase()}
+            <StatusBadge
+              tone={subsModalMember.isArchived ? 'neutral' : statusTone(subsModalMember.subsStatus)}
+            >
+              {subsModalMember.isArchived ? 'ARCHIVED' : subsModalMember.subsStatus.toUpperCase()}
             </StatusBadge>
           }
           onClose={() => {
@@ -1713,26 +1728,27 @@ export function MembersClient({
                 <div>
                   <div className="mb-1 flex items-center justify-between">
                     <FieldLabel className="mb-0">Message Preview</FieldLabel>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard.writeText(reminderText)
-                        setCopiedReminder(true)
-                        setTimeout(() => setCopiedReminder(false), 2000)
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-neutral-700 hover:bg-neutral-100"
-                    >
-                      {copiedReminder ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-700" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                      {copiedReminder ? 'Copied' : 'Copy'}
-                    </button>
                   </div>
-                  <pre className="whitespace-pre-wrap rounded-xl border border-neutral-200 bg-neutral-50 p-3 font-sans text-xs leading-relaxed text-neutral-800">
+                  <pre className="whitespace-pre-wrap rounded-t-xl border border-neutral-200 bg-neutral-50 p-3 font-sans text-xs leading-relaxed text-neutral-800">
                     {reminderText}
                   </pre>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(reminderText)
+                      setCopiedReminder(true)
+                      setTimeout(() => setCopiedReminder(false), 2000)
+                    }}
+                    className={`inline-flex w-full items-center justify-center gap-1 rounded-b-xl border border-neutral-200 border-t-0 p-4 text-xs font-bold text-neutral-700
+                      ${copiedReminder ? 'bg-green-200' : 'bg-neutral-100 hover:bg-neutral-50'}`}
+                  >
+                    {copiedReminder ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-700" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    {copiedReminder ? 'Copied' : 'Copy'}
+                  </button>
                 </div>
 
                 {/* Contact Missing Hint */}
@@ -1837,7 +1853,7 @@ export function MembersClient({
                 <FieldLabel htmlFor="m-code">Member Code</FieldLabel>
                 <TextInput
                   id="m-code"
-                  disabled={!canManage}
+                  disabled={!canManage || formArchived}
                   value={formMemberCode}
                   onChange={(e) => setFormMemberCode(e.target.value)}
                   placeholder="Auto (MEM-XXX)"
@@ -1847,7 +1863,7 @@ export function MembersClient({
                 <FieldLabel htmlFor="m-ref">REF NO</FieldLabel>
                 <TextInput
                   id="m-ref"
-                  disabled={!canManage}
+                  disabled={!canManage || formArchived}
                   value={formRefNo}
                   onChange={(e) => setFormRefNo(e.target.value)}
                   placeholder="e.g. 277"
@@ -1860,7 +1876,7 @@ export function MembersClient({
                 <FieldLabel htmlFor="m-title">Title</FieldLabel>
                 <SelectInput
                   id="m-title"
-                  disabled={!canManage}
+                  disabled={!canManage || formArchived}
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
                 >
@@ -1877,7 +1893,7 @@ export function MembersClient({
                 <TextInput
                   id="m-first"
                   required
-                  disabled={!canManage}
+                  disabled={!canManage || formArchived}
                   value={formFirstName}
                   onChange={(e) => setFormFirstName(e.target.value)}
                 />
@@ -1886,7 +1902,7 @@ export function MembersClient({
                 <FieldLabel htmlFor="m-sur">Surname</FieldLabel>
                 <TextInput
                   id="m-sur"
-                  disabled={!canManage}
+                  disabled={!canManage || formArchived}
                   value={formSurname}
                   onChange={(e) => setFormSurname(e.target.value)}
                 />
@@ -1897,7 +1913,7 @@ export function MembersClient({
               <FieldLabel htmlFor="m-nick">Nickname (Optional)</FieldLabel>
               <TextInput
                 id="m-nick"
-                disabled={!canManage}
+                disabled={!canManage || formArchived}
                 value={formNickname}
                 onChange={(e) => setFormNickname(e.target.value)}
                 placeholder="e.g. Kenny, Sonny, etc."
@@ -1911,7 +1927,7 @@ export function MembersClient({
                   id="m-subs"
                   type="number"
                   min={0}
-                  disabled={!canManage}
+                  disabled={!canManage || formArchived}
                   value={formSubsAmt}
                   onChange={(e) => setFormSubsAmt(e.target.value)}
                 />
@@ -1920,7 +1936,7 @@ export function MembersClient({
                 <FieldLabel htmlFor="m-handler">C/Member (Handler)</FieldLabel>
                 <SelectInput
                   id="m-handler"
-                  disabled={!canManage}
+                  disabled={!canManage || formArchived}
                   value={formHandlerId}
                   onChange={(e) => setFormHandlerId(e.target.value)}
                 >
@@ -1936,7 +1952,7 @@ export function MembersClient({
                 <FieldLabel htmlFor="m-joined">Member Since</FieldLabel>
                 <SelectInput
                   id="m-joined"
-                  disabled={!canManage}
+                  disabled={!canManage || formArchived}
                   value={formJoinedFy}
                   onChange={(e) => setFormJoinedFy(e.target.value)}
                 >
@@ -1955,7 +1971,7 @@ export function MembersClient({
                 <FieldLabel htmlFor="m-phone">Phone</FieldLabel>
                 <TextInput
                   id="m-phone"
-                  disabled={!canManage}
+                  disabled={!canManage || formArchived}
                   value={formPhone}
                   onChange={(e) => setFormPhone(e.target.value)}
                   placeholder="Optional"
@@ -1966,7 +1982,7 @@ export function MembersClient({
                 <TextInput
                   id="m-email"
                   type="email"
-                  disabled={!canManage}
+                  disabled={!canManage || formArchived}
                   value={formEmail}
                   onChange={(e) => setFormEmail(e.target.value)}
                   placeholder="Optional"
@@ -1977,7 +1993,7 @@ export function MembersClient({
                 <TextInput
                   id="m-dob"
                   type="date"
-                  disabled={!canManage}
+                  disabled={!canManage || formArchived}
                   value={formDob}
                   onChange={(e) => setFormDob(e.target.value)}
                 />
@@ -1989,53 +2005,71 @@ export function MembersClient({
               <TextArea
                 id="m-addr"
                 rows={2}
-                disabled={!canManage}
+                disabled={!canManage || formArchived}
                 value={formAddress}
                 onChange={(e) => setFormAddress(e.target.value)}
                 placeholder="Residential address"
               />
             </div>
 
-            <div className="flex flex-wrap gap-4 pt-1 mb-10">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-neutral-800">
-                <input
-                  type="checkbox"
-                  disabled={!canManage}
-                  checked={formYouth}
-                  onChange={(e) => setFormYouth(e.target.checked)}
-                  className="h-5 w-5 rounded accent-neutral-900"
-                />
-                Youth Member
-              </label>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-neutral-800">
-                <input
-                  type="checkbox"
-                  disabled={!canManage}
-                  checked={formSpouseOfMember}
-                  onChange={(e) => setFormSpouseOfMember(e.target.checked)}
-                  className="h-5 w-5 rounded accent-neutral-900"
-                />
-                Spouse of a Member
-              </label>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-neutral-800">
-                <input
-                  type="checkbox"
-                  disabled={!canManage}
-                  checked={formChildOfMember}
-                  onChange={(e) => setFormChildOfMember(e.target.checked)}
-                  className="h-5 w-5 rounded accent-neutral-900"
-                />
-                Child of a Member
-              </label>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-neutral-800">
-                <input
-                  type="checkbox"
-                  disabled={!canManage}
-                  checked={formInactive}
-                  onChange={(e) => setFormInactive(e.target.checked)}
-                  className="h-5 w-5 rounded accent-neutral-900"
-                />
-                Inactive
+            <div className="flex flex-col gap-4 pt-1 mb-10">
+              <div className='grid grid-cols-2 md:grid-cols-3 gap-2'>
+                <label
+                  className={`inline-flex border border-blue-500 p-3 rounded-xl items-center gap-2 text-sm font-bold text-neutral-800 ${!canManage || formArchived ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
+                    } ${formYouth ? 'bg-blue-50' : ''}`}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={!canManage || formArchived}
+                    checked={formYouth}
+                    onChange={(e) => setFormYouth(e.target.checked)}
+                    className="h-5 w-5 rounded accent-neutral-900"
+                  />
+                  <span className='flex-1'>Youth Member</span>
+                </label>
+                <label
+                  className={`inline-flex border border-yellow-500 p-3 rounded-xl items-center gap-2 text-sm font-bold text-neutral-800 ${!canManage || formArchived ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
+                    } ${formSpouseOfMember ? 'bg-yellow-50' : ''}`}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={!canManage || formArchived}
+                    checked={formSpouseOfMember}
+                    onChange={(e) => setFormSpouseOfMember(e.target.checked)}
+                    className="h-5 w-5 rounded accent-neutral-900"
+                  />
+                  <span className='flex-1'>Spouse of a Member</span>
+                </label>
+                <label
+                  className={`inline-flex border border-green-500 p-3 rounded-xl items-center gap-2 text-sm font-bold text-neutral-800 ${!canManage || formArchived ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
+                    } ${formChildOfMember ? 'bg-green-50' : ''}`}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={!canManage || formArchived}
+                    checked={formChildOfMember}
+                    onChange={(e) => setFormChildOfMember(e.target.checked)}
+                    className="h-5 w-5 rounded accent-neutral-900"
+                  />
+                  <span className='flex-1'>Child of a Member</span>
+                </label>
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-neutral-900">
+                <div className="w-full rounded-xl border border-orange-600 bg-orange-100 p-4">
+                  <span className='inline-flex gap-2'>
+                    <input
+                      type="checkbox"
+                      disabled={!canManage}
+                      checked={formArchived}
+                      onChange={(e) => setFormArchived(e.target.checked)}
+                      className="h-5 w-5 rounded accent-neutral-900"
+                    />
+                    <span>Archive Member</span>
+                  </span>
+                  <p className="pointer-events-none pl-7 text-xs font-medium text-orange-900/80">
+                    Resigned, deceased, or left branch — locks profile fields &amp; hides reminders.
+                  </p>
+                </div>
               </label>
             </div>
 

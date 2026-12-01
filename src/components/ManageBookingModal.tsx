@@ -102,7 +102,7 @@ export function ManageBookingModal({
   const canRazorpayRefund =
     effectivePaidAmount > 0 && (booking.paymentMode === 'RAZORPAY' || Boolean(booking.gatewayRefId))
 
-  const [refundAmount, setRefundAmount] = useState<string>(String(effectivePaidAmount))
+  const [refundAmount, setRefundAmount] = useState<string>(String(0))
   const [refundMethod, setRefundMethod] = useState<
     'RAZORPAY_API' | 'OFFLINE_CASH' | 'OFFLINE_UPI' | 'NONE'
   >(effectivePaidAmount <= 0 ? 'NONE' : canRazorpayRefund ? 'RAZORPAY_API' : 'OFFLINE_CASH')

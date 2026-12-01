@@ -328,9 +328,9 @@ export interface Member {
    */
   joinedFy?: string | null;
   /**
-   * Overrides automatic FY status (e.g. left branch or deceased).
+   * Member resigned, deceased, or left branch — locks profile fields and excludes from arrears & reminders.
    */
-  isInactive?: boolean | null;
+  isArchived?: boolean | null;
   subsStatus: 'active' | 'arrears' | 'inactive';
   subsPaidUntil?: string | null;
   lastReminderSentAt?: string | null;
@@ -908,7 +908,7 @@ export interface MembersSelect<T extends boolean = true> {
   dob?: T;
   address?: T;
   joinedFy?: T;
-  isInactive?: T;
+  isArchived?: T;
   subsStatus?: T;
   subsPaidUntil?: T;
   lastReminderSentAt?: T;

@@ -5,6 +5,7 @@ import {
   listFinancialYearsBetween,
   parseFinancialYearCode,
 } from './financial-year'
+import { computeMemberSubsStatus } from './member-subscriptions'
 
 export interface LedgerSubInput {
   id: number
@@ -41,6 +42,7 @@ export interface MemberLedgerSummary {
   gapYears: string[]
   unpaidYears: string[]
   totalArrearsAmount: number
+  isAutoInactive: boolean
 }
 
 /**
@@ -53,9 +55,9 @@ export function buildMemberSubscriptionLedger(params: {
   subscriptionAmount: number
   subscriptions: LedgerSubInput[]
   currentFyCode: string
-  isInactive?: boolean
+  isArchived?: boolean
 }): MemberLedgerSummary {
-  const { joinedFy, subscriptionAmount, subscriptions, currentFyCode, isInactive } = params
+  const { joinedFy, subscriptionAmount, subscriptions, currentFyCode, isArchived } = params
   const currentInfo = parseFinancialYearCode(currentFyCode)
   const nextFyCode = getAdjacentFinancialYear(currentFyCode, 1).code
 
@@ -116,13 +118,13 @@ export function buildMemberSubscriptionLedger(params: {
       state = 'advance_unpaid'
     } else if (isCurrent) {
       state = 'due_current'
-      if (!isInactive) {
+      if (!isArchived) {
         unpaidCurrentFy = true
         unpaidYears.push(fy.code)
       }
     } else {
       state = 'gap'
-      if (!isInactive) {
+      if (!isArchived) {
         gapYears.push(fy.code)
         unpaidYears.push(fy.code)
       }
@@ -142,6 +144,13 @@ export function buildMemberSubscriptionLedger(params: {
   unpaidYears.reverse()
   gapYears.reverse()
 
+  const computedStatus = computeMemberSubsStatus({
+    isArchived: Boolean(isArchived),
+    joinedFy,
+    subscriptions,
+    currentFyCode,
+  })
+
   return {
     effectiveStartFy,
     timeline: timelineDesc,
@@ -151,6 +160,7 @@ export function buildMemberSubscriptionLedger(params: {
     gapYears,
     unpaidYears,
     totalArrearsAmount: unpaidYears.length * Math.max(0, subscriptionAmount),
+    isAutoInactive: computedStatus.isAutoInactive,
   }
 }
 

@@ -9,6 +9,7 @@ export type MemberStatusFilter =
   | 'active'
   | 'due'
   | 'inactive'
+  | 'archived'
   | 'youth'
 
 export interface MembersPageStats {
@@ -18,6 +19,7 @@ export interface MembersPageStats {
   dueCurrent: number
   hasGaps: number
   inactive: number
+  archived: number
   youth: number
   activePct: number
   currentFyCollected: number
@@ -137,7 +139,7 @@ export async function fetchMembersPage(params: {
       youth: Boolean(m.youth),
       spouseOfMember: Boolean(m.spouseOfMember),
       childOfMember: Boolean(m.childOfMember),
-      isInactive: Boolean(m.isInactive),
+      isArchived: Boolean(m.isArchived),
       joinedFy: m.joinedFy || null,
       subsStatus: m.subsStatus,
       subsPaidUntil: m.subsPaidUntil || null,
@@ -153,6 +155,7 @@ export async function fetchMembersPage(params: {
   let dueCurrent = 0
   let hasGaps = 0
   let inactive = 0
+  let archived = 0
   let youth = 0
   let currentFyCollected = 0
   let currentFyExpected = 0
@@ -168,19 +171,21 @@ export async function fetchMembersPage(params: {
       subscriptionAmount: m.subscriptionAmount,
       subscriptions: m.subscriptions,
       currentFyCode,
-      isInactive: m.isInactive,
+      isArchived: m.isArchived,
     })
 
+    const isAutoInactive = !m.isArchived && (m.subsStatus === 'inactive' || ledger.isAutoInactive)
     if (m.youth) youth += 1
-    if (m.subsStatus === 'active') active += 1
-    else if (m.subsStatus === 'inactive') inactive += 1
+    if (m.isArchived) archived += 1
+    else if (m.subsStatus === 'active') active += 1
+    else if (isAutoInactive) inactive += 1
 
     if (ledger.unpaidYears.length > 0) due += 1
     if (ledger.unpaidCurrentFy) dueCurrent += 1
     if (ledger.gapYears.length > 0) hasGaps += 1
     totalArrears += ledger.totalArrearsAmount
 
-    if (!m.isInactive) {
+    if (!m.isArchived) {
       currentFyExpected += m.subscriptionAmount
     }
     const curSub = m.subscriptions.find((s) => s.financialYear === currentFyCode)
@@ -188,9 +193,10 @@ export async function fetchMembersPage(params: {
       currentFyCollected += curSub.amountPaid
     }
 
-    if (statusFilter === 'active' && m.subsStatus !== 'active') continue
+    if (statusFilter === 'active' && (m.isArchived || m.subsStatus !== 'active')) continue
     if (statusFilter === 'due' && ledger.unpaidYears.length === 0) continue
-    if (statusFilter === 'inactive' && m.subsStatus !== 'inactive') continue
+    if (statusFilter === 'inactive' && !isAutoInactive) continue
+    if (statusFilter === 'archived' && !m.isArchived) continue
     if (statusFilter === 'youth' && !m.youth) continue
 
     if (q) {
@@ -210,7 +216,7 @@ export async function fetchMembersPage(params: {
     }
   }
 
-  const activeEligible = allRows.length - inactive
+  const activeEligible = allRows.length - archived
   const activePct = activeEligible > 0 ? Math.round((active / activeEligible) * 100) : 0
 
   const safeLimit = Math.min(Math.max(1, limit), 200)
@@ -233,6 +239,7 @@ export async function fetchMembersPage(params: {
       dueCurrent,
       hasGaps,
       inactive,
+      archived,
       youth,
       activePct,
       currentFyCollected,

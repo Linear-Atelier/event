@@ -116,7 +116,7 @@ export async function POST(request: Request) {
         subscriptionAmount: annualRate,
         subscriptions: subs,
         currentFyCode: currentFy.code,
-        isInactive: Boolean(m.isInactive),
+        isArchived: Boolean(m.isArchived),
       })
 
       if (ledger.unpaidYears.length === 0) {

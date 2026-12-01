@@ -5,6 +5,7 @@ import { getServerUser } from '@/lib/auth'
 import { AppNavbar } from '@/components/AppNavbar'
 import { PageNavigationLoader } from '@/components/PageNavigationLoader'
 import { PwaInstallPrompt } from '@/components/PwaInstallPrompt'
+import { SessionExpiryGuard } from '@/components/SessionExpiryGuard'
 import './styles.css'
 
 const nunitoSans = Nunito_Sans({
@@ -62,6 +63,7 @@ export default async function RootLayout(props: { children: React.ReactNode }) {
             <AppNavbar user={user} />
             <div className="">{children}</div>
             <PwaInstallPrompt />
+            <SessionExpiryGuard />
           </div>
         ) : (
           children

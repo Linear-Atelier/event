@@ -834,7 +834,7 @@ export function BookingDeskClient({
                       {group.title}
                     </h3>
 
-                    <div className="divide-y divide-neutral-200 overflow-hidden rounded-2xl border border-neutral-200">
+                    <div className="divide-y divide-neutral-200 rounded-2xl border border-neutral-200">
                       {group.items.map((p) => {
                         const qty = quantities[p.id] || 0
                         const displayName = formatTicketDisplayName(p.ticketTypeName)
@@ -845,7 +845,7 @@ export function BookingDeskClient({
                         return (
                           <div
                             key={p.id}
-                            className={`p-4 transition ${qty > 0
+                            className={`p-4 transition first:rounded-t-2xl last:rounded-b-2xl ${qty > 0
                               ? 'bg-neutral-50 shadow-[inset_4px_0_0_0_#0a0a0a]'
                               : 'bg-white'
                               }`}
@@ -1102,10 +1102,7 @@ export function BookingDeskClient({
                                                           >
                                                             <div className="min-w-0">
                                                               <div className="text-sm font-bold text-neutral-950">
-                                                                {m.fullName}{' '}
-                                                                <span className="font-semibold text-neutral-600">
-                                                                  ({m.refNo ? `REF #${m.refNo}` : m.memberCode})
-                                                                </span>
+                                                                {m.fullName}
                                                               </div>
                                                               <div className="text-xs font-medium text-neutral-600">
                                                                 {m.phone || 'No phone on file'}
@@ -1289,10 +1286,10 @@ export function BookingDeskClient({
                         >
                           <div className="min-w-0">
                             <div className="text-sm font-bold text-neutral-950">
-                              {m.fullName}{' '}
-                              <span className="font-semibold text-neutral-600">
-                                ({m.refNo ? `REF #${m.refNo}` : m.memberCode})
-                              </span>
+                              {m.fullName}
+                              {/* <span className="font-semibold text-neutral-600">
+                                  ({m.refNo ? `REF #${m.refNo}` : m.memberCode})
+                                </span> */}
                             </div>
                             <div className="truncate text-xs font-medium text-neutral-600">
                               {m.phone || 'No phone'} {m.email ? `· ${m.email}` : ''}

@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     const youth = Boolean(body.youth)
     const spouseOfMember = Boolean(body.spouseOfMember)
     const childOfMember = Boolean(body.childOfMember)
-    const isInactive = Boolean(body.isInactive)
+    const isArchived = Boolean(body.isArchived)
     const joinedFy = body.joinedFy ? String(body.joinedFy).trim() : null
 
     const payload = await getPayload({ config })
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
           youth,
           spouseOfMember,
           childOfMember,
-          isInactive,
+          isArchived,
           joinedFy,
         },
       })
@@ -107,9 +107,9 @@ export async function POST(request: Request) {
           youth,
           spouseOfMember,
           childOfMember,
-          isInactive,
+          isArchived,
           joinedFy,
-          subsStatus: isInactive ? 'inactive' : 'arrears',
+          subsStatus: isArchived ? 'inactive' : 'arrears',
         },
       })
     }
