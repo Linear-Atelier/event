@@ -24,7 +24,7 @@ export const Events: CollectionConfig = {
   slug: 'events',
   admin: {
     useAsTitle: 'name',
-    defaultColumns: ['code', 'name', 'date', 'venue'],
+    defaultColumns: ['code', 'name', 'date', 'venue', 'maxCapacity'],
   },
   access: {
     read: isAuthenticated,
@@ -108,6 +108,16 @@ export const Events: CollectionConfig = {
       name: 'venue',
       type: 'text',
       required: true,
+    },
+    {
+      name: 'maxCapacity',
+      type: 'number',
+      label: 'Max Capacity (Guests)',
+      min: 1,
+      admin: {
+        description:
+          'Maximum total guests (pax) across all active bookings. Leave blank for unlimited. Couple = 2 guests.',
+      },
     },
     {
       name: 'phases',

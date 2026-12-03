@@ -20,7 +20,7 @@ export const Bookings: CollectionConfig = {
       'totalAmount',
       'paymentMode',
       'status',
-      'treasurerVerified',
+      'collectedByOfficer'
     ],
   },
   access: {
@@ -31,6 +31,36 @@ export const Bookings: CollectionConfig = {
     delete: isSuperAdmin,
   },
   versions: false,
+  hooks: {
+    beforeDelete: [
+      async ({ id, req }) => {
+        await req.payload.delete({
+          collection: 'ticket-checkin-slots',
+          where: { booking: { equals: id } },
+          overrideAccess: true,
+          req,
+        })
+        await req.payload.delete({
+          collection: 'booking-tickets',
+          where: { booking: { equals: id } },
+          overrideAccess: true,
+          req,
+        })
+        await req.payload.delete({
+          collection: 'booking-tables',
+          where: { booking: { equals: id } },
+          overrideAccess: true,
+          req,
+        })
+        await req.payload.delete({
+          collection: 'notification-logs',
+          where: { booking: { equals: id } },
+          overrideAccess: true,
+          req,
+        })
+      },
+    ],
+  },
   fields: [
     {
       name: 'bookingCode',

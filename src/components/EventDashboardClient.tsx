@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 
 import { getEventColorTheme } from '@/lib/event-colors'
+import { computeCapacityState } from '@/lib/event-capacity'
 import {
   formatBookingClosesLabel,
   formatScanClosesLabel,
@@ -139,6 +140,7 @@ interface EventDashboardClientProps {
     date: string
     endDate?: string | null
     venue: string
+    maxCapacity?: number | null
     color?: string | null
     publicKey?: string | null
     isScanOpen?: boolean
@@ -394,35 +396,48 @@ export function EventDashboardClient({
       />
 
       {/* Summary Metrics */}
-      <StatGrid
-        items={[
-          {
-            label: 'Bookings',
-            value: activeBookings.length,
-            sub: `${totalPax} guests`,
-          },
-          {
-            label: 'Attendance',
-            value: `${checkedInSlots} / ${totalSlots}`,
-            sub: `${attendancePct}% arrived`,
-            progressPct: attendancePct,
-          },
-          {
-            label: 'Net Revenue',
-            value: `₹${totalRevenue.toLocaleString('en-IN')}`,
-            sub: `₹${verifiedRevenue.toLocaleString('en-IN')} verified${doorPendingRevenue > 0
-              ? ` · +₹${doorPendingRevenue.toLocaleString('en-IN')} at door`
-              : ''
-              }${totalRefunded > 0 ? ` · ₹${totalRefunded.toLocaleString('en-IN')} ref` : ''}`,
-            tone: 'emerald',
-          },
-          {
-            label: 'Tables',
-            value: `${allocatedTablesCount} / ${tables.length}`,
-            sub: 'assigned',
-          },
-        ]}
-      />
+      {(() => {
+        const cap = computeCapacityState(event.maxCapacity, totalPax)
+        return (
+          <StatGrid
+            items={[
+              {
+                label: cap.maxCapacity !== null ? 'Guests' : 'Bookings',
+                value:
+                  cap.maxCapacity !== null
+                    ? `${totalPax} / ${cap.maxCapacity}`
+                    : activeBookings.length,
+                sub:
+                  cap.maxCapacity !== null
+                    ? `${activeBookings.length} bookings · ${cap.isFull ? 'Sold Out' : `${cap.remaining} seats left`}`
+                    : `${totalPax} guests`,
+                tone: cap.isFull ? 'amber' : 'default',
+                progressPct: cap.pctFull ?? undefined,
+              },
+              {
+                label: 'Attendance',
+                value: `${checkedInSlots} / ${totalSlots}`,
+                sub: `${attendancePct}% arrived`,
+                progressPct: attendancePct,
+              },
+              {
+                label: 'Net Revenue',
+                value: `₹${totalRevenue.toLocaleString('en-IN')}`,
+                sub: `₹${verifiedRevenue.toLocaleString('en-IN')} verified${doorPendingRevenue > 0
+                  ? ` · +₹${doorPendingRevenue.toLocaleString('en-IN')} at door`
+                  : ''
+                  }${totalRefunded > 0 ? ` · ₹${totalRefunded.toLocaleString('en-IN')} ref` : ''}`,
+                tone: 'emerald',
+              },
+              {
+                label: 'Tables',
+                value: `${allocatedTablesCount} / ${tables.length}`,
+                sub: 'assigned',
+              },
+            ]}
+          />
+        )
+      })()}
 
       {toast && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm font-semibold text-neutral-950">

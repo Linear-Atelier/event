@@ -30,6 +30,7 @@ export async function POST(request: Request) {
       paymentMode: isPayAtDoor ? null : body.paymentMode || 'CASH',
       paymentStatus: body.paymentStatus,
       notes: body.notes,
+      overrideCapacity: Boolean(body.overrideCapacity),
       tickets: Array.isArray(body.tickets) ? body.tickets : [],
       tables: Array.isArray(body.tables) ? body.tables : [],
     })

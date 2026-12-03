@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 import config from '@payload-config'
 import { getRequestUser, userHasRole } from '@/lib/auth'
+import { computeCapacityState, getEventPhaseSoldCounts } from '@/lib/event-capacity'
 import { expandEventTables } from '@/lib/event-tables'
 import { isPhaseActiveNow } from '@/lib/phase-status'
 import { expireStalePendingBookings } from '@/lib/razorpay'
@@ -67,6 +68,9 @@ export async function GET(request: Request) {
     const activeBookings = bookingsRes.docs as Booking[]
     const activeBookingIds = activeBookings.map((b) => b.id)
     const bookingById = new Map<number, Booking>(activeBookings.map((b) => [b.id, b]))
+    const bookedPax = activeBookings.reduce((sum, b) => sum + (Number(b.totalPax) || 0), 0)
+    const capacity = computeCapacityState(event.maxCapacity, bookedPax)
+    const soldByPhaseRow = await getEventPhaseSoldCounts(payload, Number(eventId))
 
     const [bookingTablesRes, existingSlotsRes] =
       activeBookingIds.length > 0
@@ -154,11 +158,15 @@ export async function GET(request: Request) {
             : ticketTypesRes.docs.find((t) => t.id === row.ticketType)
 
         const rowId = String(row.id || `${phase.id || phase.phaseName}-${tt?.id || 'ticket'}`)
+        const soldQty = soldByPhaseRow.get(rowId) || 0
+        const maxQty = row.maxQty != null && Number(row.maxQty) > 0 ? Math.floor(Number(row.maxQty)) : null
         return {
           id: rowId,
           phaseName: phase.phaseName,
           price: row.price,
-          maxQty: row.maxQty ?? null,
+          maxQty,
+          soldQty,
+          remainingQty: maxQty !== null ? Math.max(0, maxQty - soldQty) : null,
           startsAt: phase.startsAt ?? null,
           endsAt: phase.endsAt ?? null,
           overrideStatus: phase.overrideStatus || 'auto',
@@ -191,6 +199,7 @@ export async function GET(request: Request) {
       }),
       activeBookingCount: activeBookings.length,
       bookedAttendees,
+      capacity,
     })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to load event metadata'

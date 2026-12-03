@@ -4,7 +4,7 @@ import ExcelJS from 'exceljs'
 import config from '@payload-config'
 import { canManageMembers } from '@/access/roles'
 import { getRequestUser } from '@/lib/auth'
-import { compareFinancialYearCodesDesc } from '@/lib/financial-year'
+import { getAdjacentFinancialYear, getFinancialYearForDate } from '@/lib/financial-year'
 import type { User } from '@/payload-types'
 
 export async function GET(request: Request) {
@@ -17,6 +17,13 @@ export async function GET(request: Request) {
         { status: 403 },
       )
     }
+
+    const currentFy = getFinancialYearForDate(new Date())
+    const fyList = [
+      getAdjacentFinancialYear(currentFy.code, -2).code,
+      getAdjacentFinancialYear(currentFy.code, -1).code,
+      currentFy.code,
+    ]
 
     const payload = await getPayload({ config })
     const [membersRes, subsRes] = await Promise.all([
@@ -32,19 +39,17 @@ export async function GET(request: Request) {
         collection: 'member-subscriptions',
         user,
         overrideAccess: false,
+        where: { financialYear: { in: fyList } },
         limit: 20000,
         depth: 0,
       }),
     ])
 
-    // Collect distinct FYs sorted ascending (oldest -> newest)
-    const fySet = new Set<string>()
     const subsByMember = new Map<number, Map<string, { amount: number; receiptNo: string }>>()
 
     for (const s of subsRes.docs) {
       const mId = typeof s.member === 'object' && s.member !== null ? Number(s.member.id) : Number(s.member)
       if (!mId) continue
-      fySet.add(s.financialYear)
       let byFy = subsByMember.get(mId)
       if (!byFy) {
         byFy = new Map()
@@ -55,8 +60,6 @@ export async function GET(request: Request) {
         receiptNo: s.receiptNo || '',
       })
     }
-
-    const fyList = Array.from(fySet).sort((a, b) => compareFinancialYearCodesDesc(b, a))
 
     const workbook = new ExcelJS.Workbook()
     workbook.creator = 'AIAIA Cochin Branch · Linear Atelier'
@@ -79,7 +82,7 @@ export async function GET(request: Request) {
       { header: 'Address', key: 'address', width: 32 },
       ...fyList.flatMap((fy) => [
         { header: fy, key: `fy_${fy}`, width: 11 },
-        { header: `${fy}`, key: `rt_${fy}`, width: 12 },
+        { header: `${fy} Rt No`, key: `rt_${fy}`, width: 13 },
       ]),
     ]
 
@@ -97,7 +100,7 @@ export async function GET(request: Request) {
         surname: m.surname || '',
         subs: Number(m.subscriptionAmount) || 0,
         handler: handlerName,
-        status: m.subsStatus,
+        status: m.isArchived ? 'archived' : m.subsStatus,
         youth: m.youth ? 'Yes' : 'No',
         phone: m.phone || '',
         email: m.email || '',

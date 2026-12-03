@@ -26,6 +26,18 @@ export const BookingTickets: CollectionConfig = {
     delete: isSuperAdmin,
   },
   versions: false,
+  hooks: {
+    beforeDelete: [
+      async ({ id, req }) => {
+        await req.payload.delete({
+          collection: 'ticket-checkin-slots',
+          where: { bookingTicket: { equals: id } },
+          overrideAccess: true,
+          req,
+        })
+      },
+    ],
+  },
   fields: [
     {
       name: 'booking',

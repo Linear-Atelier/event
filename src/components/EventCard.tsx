@@ -2,6 +2,7 @@ import React from 'react'
 import Link from 'next/link'
 import { Calendar, Lock, MapPin, QrCode, Sparkles, Ticket } from 'lucide-react'
 import { getEventColorTheme } from '@/lib/event-colors'
+import { computeCapacityState } from '@/lib/event-capacity'
 import {
   formatBookingClosesLabel,
   formatScanClosesLabel,
@@ -25,6 +26,7 @@ export interface EventListItem {
   isScanOpen?: boolean
   bookingCount: number
   totalPax: number
+  maxCapacity?: number | null
   totalRevenue: number
 }
 
@@ -46,6 +48,7 @@ export function EventCard({
 }) {
   const theme = getEventColorTheme(ev.color)
   const fallbackUrl = iconifyFallbackUrl(ev.icon)
+  const cap = computeCapacityState(ev.maxCapacity, ev.totalPax)
 
   return (
     <div
@@ -82,13 +85,40 @@ export function EventCard({
       <div className="rounded-[30px] bg-white/95 p-5 backdrop-blur-sm">
         <div className="flex items-start justify-between gap-3">
           <Link href={`/events/${ev.id}`} className="group min-w-0 flex-1">
-            <div className="text-sm font-medium text-neutral-500">
-              {ev.bookingCount} bookings · {ev.totalPax} pax · ₹
-              {ev.totalRevenue.toLocaleString('en-IN')}
+            <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-neutral-500 tabular-nums">
+              <span>
+                {ev.bookingCount} bookings ·{' '}
+                {cap.maxCapacity !== null ? `${ev.totalPax} / ${cap.maxCapacity}` : ev.totalPax} pax
+                {' · '}₹{ev.totalRevenue.toLocaleString('en-IN')}
+              </span>
+              {cap.isFull && (
+                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-rose-800">
+                  Sold Out
+                </span>
+              )}
             </div>
             <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-neutral-950 transition group-hover:opacity-80">
               {ev.name}
             </h2>
+            {cap.maxCapacity !== null && (
+              <div className="mt-2 flex items-center gap-2">
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-neutral-200/80">
+                  <div
+                    className={`h-full rounded-full ${
+                      cap.isFull
+                        ? 'bg-rose-600'
+                        : cap.isNearlyFull
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-600'
+                    }`}
+                    style={{ width: `${cap.pctFull ?? 0}%` }}
+                  />
+                </div>
+                <span className="shrink-0 text-xs font-bold text-neutral-600 tabular-nums">
+                  {cap.isFull ? 'Full' : `${cap.remaining} left`}
+                </span>
+              </div>
+            )}
           </Link>
 
           {/* Dedicated Iconify SVG Icon Display Area */}

@@ -798,30 +798,28 @@ export function MembersClient({
       return <span className="text-xs font-medium text-neutral-400">—</span>
     }
     if (ledger.unpaidYears.length === 0) {
-      return (
-        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
-          <Check className="h-3.5 w-3.5" />
-          Up to date
-        </span>
-      )
+      return null
     }
     return (
-      <div className="flex flex-wrap items-center gap-1">
-        {ledger.unpaidYears.map((fyCode) => {
-          const isCurrent = fyCode === currentFyCode
-          return (
-            <span
-              key={fyCode}
-              title={`${formatFinancialYearRange(fyCode)} · ₹${m.subscriptionAmount} due`}
-              className={`rounded-md border px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${isCurrent
-                ? 'border-amber-300 bg-amber-50 text-amber-800'
-                : 'border-rose-300 bg-rose-50 text-rose-700'
-                }`}
-            >
-              {formatFinancialYearShort(fyCode)}
-            </span>
-          )
-        })}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-2.5">
+
+        <div className="flex flex-wrap items-center gap-1">
+          {ledger.unpaidYears.map((fyCode) => {
+            const isCurrent = fyCode === currentFyCode
+            return (
+              <span
+                key={fyCode}
+                title={`${formatFinancialYearRange(fyCode)} · ₹${m.subscriptionAmount} due`}
+                className={`rounded-md border px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${isCurrent
+                  ? 'border-amber-300 bg-amber-50 text-amber-800'
+                  : 'border-rose-300 bg-rose-50 text-rose-700'
+                  }`}
+              >
+                {formatFinancialYearShort(fyCode)}
+              </span>
+            )
+          })}
+        </div>
       </div>
     )
   }
@@ -898,16 +896,7 @@ export function MembersClient({
       {/* Search & Filters */}
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-3">
-          <div className="relative sm:col-span-2">
-            <Search className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-neutral-500" />
-            <TextInput
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, nickname, REF NO, code, phone, or Rt No…"
-              className="pl-11"
-            />
-          </div>
+
           <SelectInput
             aria-label="Filter by C/Member handler"
             value={handlerFilter}
@@ -928,58 +917,43 @@ export function MembersClient({
             <option value="unassigned">Unassigned</option>
             {handlers.map((h) => (
               <option key={h.id} value={String(h.id)}>
-                {h.name}
+                Assigned to {h.name}
               </option>
             ))}
           </SelectInput>
+          <div className="relative sm:col-span-1">
+            <Search className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-neutral-500" />
+            <TextInput
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, nickname, REF NO, code, phone, or Rt No…"
+              className="pl-11"
+            />
+          </div>
+
+          {canManage && (
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
+              <Button type="button" variant="primary" className='flex-1' onClick={() => openMemberModal('new')}>
+                <Plus className="h-4 w-4" />
+                Add Member
+              </Button>
+              <Button
+                type="button"
+                variant="success"
+                loading={exporting}
+                onClick={handleExportExcel}
+                className='flex-1'
+              >
+                {!exporting && <Download className="h-4 w-4" />}
+                {exporting ? 'Exporting…' : 'Export Excel'}
+              </Button>
+            </div>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                { key: 'all', label: `All (${stats.total})` },
-                { key: 'active', label: `Active (${stats.active})` },
-                { key: 'due', label: `Payment Due (${stats.due})` },
-                { key: 'inactive', label: `Inactive (${stats.inactive})` },
-                { key: 'archived', label: `Archived (${stats.archived})` },
-                { key: 'youth', label: `Youth (${stats.youth})` },
-              ] as const
-            ).map((pill) => (
-              <button
-                key={pill.key}
-                type="button"
-                disabled={loadingPage}
-                onClick={() => {
-                  setStatusFilter(pill.key)
-                  void fetchPage({ page: 1, status: pill.key })
-                }}
-                className={`min-h-10 rounded-full border px-4 text-sm font-bold transition ${statusFilter === pill.key
-                  ? 'border-emerald-500 bg-emerald-600 text-white'
-                  : 'border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
-                  }`}
-              >
-                {pill.label}
-              </button>
-            ))}
-            {canManage && (
-              <div className="flex flex-wrap items-center gap-2.5">
-                <Button type="button" variant="primary" onClick={() => openMemberModal('new')}>
-                  <Plus className="h-4 w-4" />
-                  Add Member
-                </Button>
-                <Button
-                  type="button"
-                  variant="success"
-                  loading={exporting}
-                  onClick={handleExportExcel}
-                >
-                  {!exporting && <Download className="h-4 w-4" />}
-                  {exporting ? 'Exporting…' : 'Export Excel'}
-                </Button>
-              </div>
-            )}
-          </div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+
 
           {canManage &&
             statusFilter === 'due' &&
@@ -996,6 +970,35 @@ export function MembersClient({
               </Button>
             )}
         </div>
+      </div>
+
+      <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible sm:pb-0">
+        {(
+          [
+            { key: 'all', label: `All (${stats.total})` },
+            { key: 'active', label: `Active (${stats.active})` },
+            { key: 'due', label: `Due (${stats.due})` },
+            { key: 'inactive', label: `Inactive (${stats.inactive})` },
+            { key: 'archived', label: `Archived (${stats.archived})` },
+            { key: 'youth', label: `Youth (${stats.youth})` },
+          ] as const
+        ).map((pill) => (
+          <button
+            key={pill.key}
+            type="button"
+            disabled={loadingPage}
+            onClick={() => {
+              setStatusFilter(pill.key)
+              void fetchPage({ page: 1, status: pill.key })
+            }}
+            className={`min-h-8 shrink-0 whitespace-nowrap rounded-full border px-3 text-xs font-bold transition sm:min-h-9 sm:px-3.5 sm:text-sm ${statusFilter === pill.key
+              ? 'border-emerald-500 bg-emerald-600 text-white'
+              : 'border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
+              }`}
+          >
+            {pill.label}
+          </button>
+        ))}
       </div>
 
       {/* Mobile Member Cards */}
@@ -1032,7 +1035,8 @@ export function MembersClient({
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs font-semibold text-neutral-600 tabular-nums">
                         {m.refNo && <span>REF #{m.refNo}</span>}
                         {m.memberCode && <span>· {m.memberCode}</span>}
-                        {m.handlerName && <span>· C/M: {m.handlerName}</span>}
+                        {m.subscriptionAmount && <span>· ₹{m.subscriptionAmount}/yr</span>}
+                        {/* {m.handlerName && <span>· C/M: {m.handlerName}</span>} */}
                       </div>
                     </div>
                     <div className="flex flex-col gap-0.5">
@@ -1044,12 +1048,10 @@ export function MembersClient({
                   </div>
 
                   {/* Unpaid Years (if any) */}
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-2.5">
-                    {renderUnpaidYears(m, ledger)}
-                    <span className="text-xs font-bold text-neutral-700 tabular-nums">
+                  {renderUnpaidYears(m, ledger)}
+                  {/* <span className="text-xs font-bold text-neutral-700 tabular-nums">
                       ₹{m.subscriptionAmount}/yr
-                    </span>
-                  </div>
+                    </span> */}
 
                   {hasUnpaid && (
                     <div className="mt-2 flex items-center justify-between text-xs font-bold text-amber-800 tabular-nums">
@@ -1966,6 +1968,8 @@ export function MembersClient({
               </div>
             </div>
 
+
+            <div className='w-full h-[1px] bg-neutral-200 my-8' />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <FieldLabel htmlFor="m-phone">Phone</FieldLabel>

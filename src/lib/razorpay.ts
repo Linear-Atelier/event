@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import type { Payload } from 'payload'
 import type { Booking, Event, User } from '@/payload-types'
+import { toWhatsAppDigits } from './contact-validation'
 import { expandEventTables } from './event-tables'
 import { sendBookingNotifications } from './notifications'
 
@@ -41,11 +42,8 @@ export function isRazorpayConfigured(): boolean {
 }
 
 function formatRazorpayContact(phone: string): string {
-  const digits = phone.replace(/\D/g, '')
-  if (digits.length === 10) return `+91${digits}`
-  if (digits.length === 12 && digits.startsWith('91')) return `+${digits}`
-  if (digits.length > 0) return `+${digits}`
-  return ''
+  const digits = toWhatsAppDigits(phone)
+  return digits ? `+${digits}` : ''
 }
 
 export interface CreatePaymentLinkResult {

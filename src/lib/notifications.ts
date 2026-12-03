@@ -1,4 +1,5 @@
 import type { Payload } from 'payload'
+import { toWhatsAppDigits } from '@/lib/contact-validation'
 import { buildCompactQRPayload } from '@/lib/crypto'
 import { generateStyledQrPng } from '@/lib/qr-image'
 
@@ -41,9 +42,7 @@ function getAppBaseUrl(): string {
 }
 
 export function normalizeWhatsAppPhone(phone: string): string {
-  const digits = phone.replace(/\D/g, '')
-  if (digits.length === 10) return `91${digits}`
-  return digits
+  return toWhatsAppDigits(phone)
 }
 
 export async function sendPlunkEmail(params: {

@@ -17,6 +17,12 @@ import {
   Users,
   X,
 } from 'lucide-react'
+import {
+  sanitizePhoneAutofill,
+  validateBookingEmail,
+  validateBookingPhone,
+} from '@/lib/contact-validation'
+import type { EventCapacityState } from '@/lib/event-capacity'
 import { formatBookingClosesLabel, isBookingOpenForEvent } from '@/lib/event-date'
 import { EventSelectorBar } from '@/components/EventSelectorBar'
 import { ResendPassModal, type ResendChannel } from '@/components/ResendPassModal'
@@ -59,6 +65,8 @@ interface PhaseOption {
   phaseName: string
   price: number
   maxQty: number | null
+  soldQty?: number
+  remainingQty?: number | null
   startsAt?: string | null
   endsAt?: string | null
   overrideStatus?: 'auto' | 'force_active' | 'force_inactive'
@@ -113,12 +121,14 @@ interface BookingDeskClientProps {
   events: EventOption[]
   initialEventId: number | null
   canCreate: boolean
+  isSuperAdmin?: boolean
 }
 
 export function BookingDeskClient({
   events,
   initialEventId,
   canCreate,
+  isSuperAdmin = false,
 }: BookingDeskClientProps) {
   const [selectedEventId, setSelectedEventId] = useState<number>(
     initialEventId || events[0]?.id || 0,
@@ -126,6 +136,8 @@ export function BookingDeskClient({
   const [phases, setPhases] = useState<PhaseOption[]>([])
   const [tables, setTables] = useState<TableOption[]>([])
   const [bookedAttendees, setBookedAttendees] = useState<BookedAttendee[]>([])
+  const [capacity, setCapacity] = useState<EventCapacityState | null>(null)
+  const [overrideCapacity, setOverrideCapacity] = useState(false)
   const [loadingMeta, setLoadingMeta] = useState(false)
 
   // Primary Holder member lookup
@@ -214,6 +226,7 @@ export function BookingDeskClient({
         setPhases((data.ticketPhases || []).filter((p: PhaseOption) => p.isActive))
         setTables(data.tables || [])
         setBookedAttendees(Array.isArray(data.bookedAttendees) ? data.bookedAttendees : [])
+        setCapacity(data.capacity || null)
       }
     } finally {
       setLoadingMeta(false)
@@ -622,6 +635,20 @@ export function BookingDeskClient({
       return
     }
 
+    const phoneCheck = validateBookingPhone(phone)
+    if (!phoneCheck.ok) {
+      setPhoneTouched(true)
+      setError(phoneCheck.error)
+      return
+    }
+
+    const emailCheck = validateBookingEmail(email)
+    if (!emailCheck.ok) {
+      setEmailTouched(true)
+      setError(emailCheck.error)
+      return
+    }
+
     const tableLines = selectedTables.map((tableLabel) => ({ tableLabel }))
 
     setSubmitting(true)
@@ -634,11 +661,12 @@ export function BookingDeskClient({
           eventId: selectedEventId,
           memberId: selectedMember?.id || null,
           holderName,
-          phone,
-          email: email || null,
+          phone: phoneCheck.normalized,
+          email: emailCheck.normalized,
           payAtDoor: paymentMode === 'PAY_AT_DOOR',
           paymentMode: paymentMode === 'PAY_AT_DOOR' ? null : paymentMode,
           notes,
+          overrideCapacity: isSuperAdmin && overrideCapacity,
           tickets: ticketLines,
           tables: tableLines,
         }),
@@ -758,6 +786,24 @@ export function BookingDeskClient({
     [activeEvent],
   )
 
+  const overbookingActive = Boolean(isSuperAdmin && overrideCapacity)
+  const exceedsEventCapacity = Boolean(
+    capacity && capacity.remaining !== null && totalPax > capacity.remaining,
+  )
+  const exceededPhaseLines = useMemo(
+    () =>
+      selectedPhases.filter(
+        (p) =>
+          p.remainingQty !== null &&
+          p.remainingQty !== undefined &&
+          (quantities[p.id] || 0) > p.remainingQty,
+      ),
+    [selectedPhases, quantities],
+  )
+  const hasCapacityConflict = exceedsEventCapacity || exceededPhaseLines.length > 0
+  const capacityBlocked = !overbookingActive && hasCapacityConflict
+  const isSoldOutBlocked = Boolean(capacity?.isFull && !overbookingActive)
+
   const paymentOptions = [
     { key: 'RAZORPAY', label: 'Razorpay' },
     { key: 'CASH', label: 'Cash' },
@@ -776,9 +822,67 @@ export function BookingDeskClient({
       <EventSelectorBar
         events={events}
         value={selectedEventId}
-        onChange={setSelectedEventId}
+        onChange={(nextId) => {
+          setSelectedEventId(nextId)
+          setOverrideCapacity(false)
+        }}
         label="Select Event"
       />
+
+      {/* Event Capacity Progress Strip */}
+      {capacity && capacity.maxCapacity !== null && (
+        <div
+          className={`rounded-2xl border px-4 py-3 ${
+            capacity.isFull
+              ? 'border-rose-300 bg-rose-50 text-rose-950'
+              : capacity.isNearlyFull
+                ? 'border-amber-300 bg-amber-50 text-amber-950'
+                : 'border-neutral-200 bg-white text-neutral-900'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <div className="font-extrabold tabular-nums">
+              {capacity.bookedPax} / {capacity.maxCapacity} guests booked
+            </div>
+            <div className="flex items-center gap-2">
+              {capacity.isFull ? (
+                <StatusBadge tone="rose">SOLD OUT</StatusBadge>
+              ) : (
+                <span
+                  className={`text-xs font-bold tabular-nums ${
+                    capacity.isNearlyFull ? 'text-amber-800' : 'text-neutral-600'
+                  }`}
+                >
+                  {capacity.remaining} {capacity.remaining === 1 ? 'seat' : 'seats'} left
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-neutral-200/80">
+            <div
+              className={`h-full rounded-full transition-all ${
+                capacity.isFull
+                  ? 'bg-rose-600'
+                  : capacity.isNearlyFull
+                    ? 'bg-amber-500'
+                    : 'bg-emerald-600'
+              }`}
+              style={{ width: `${capacity.pctFull ?? 0}%` }}
+            />
+          </div>
+          {isSuperAdmin && (capacity.isFull || hasCapacityConflict || overrideCapacity) && (
+            <label className="mt-2.5 flex cursor-pointer items-center gap-2 border-t border-black/10 pt-2.5 text-xs font-bold text-amber-950">
+              <input
+                type="checkbox"
+                checked={overrideCapacity}
+                onChange={(e) => setOverrideCapacity(e.target.checked)}
+                className="h-4 w-4 rounded accent-amber-700"
+              />
+              <span>Super Admin · Allow Overbooking (bypass capacity &amp; ticket limits)</span>
+            </label>
+          )}
+        </div>
+      )}
 
       {!canCreate && (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm font-medium text-amber-950">
@@ -805,6 +909,29 @@ export function BookingDeskClient({
             <strong>{bookingClosedLabel}</strong>. Select an upcoming event above to create a new
             booking.
           </p>
+        </Card>
+      ) : isSoldOutBlocked && activeEvent ? (
+        <Card className="py-10 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-100 text-rose-700">
+            <AlertTriangle className="h-6 w-6" />
+          </div>
+          <h2 className="mt-3 text-lg font-extrabold text-neutral-950">Event Sold Out</h2>
+          <p className="mx-auto mt-1 max-w-md text-sm text-neutral-600">
+            <strong>{activeEvent.name}</strong> has reached its maximum capacity of{' '}
+            <strong>{capacity?.maxCapacity} guests</strong>.
+          </p>
+          {isSuperAdmin && (
+            <div className="mt-4 flex justify-center">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setOverrideCapacity(true)}
+              >
+                <AlertTriangle className="h-4 w-4 text-amber-700" />
+                Super Admin · Override &amp; Overbook
+              </Button>
+            </div>
+          )}
         </Card>
       ) : (
         <form onSubmit={handleCreateBooking} className="grid gap-5 lg:grid-cols-5">
@@ -863,6 +990,19 @@ export function BookingDeskClient({
                                   {showRowPhase && (
                                     <StatusBadge tone="neutral">{p.phaseName}</StatusBadge>
                                   )}
+                                  {p.maxQty !== null && p.remainingQty !== null && p.remainingQty !== undefined && (
+                                    <StatusBadge
+                                      tone={
+                                        p.remainingQty <= 0
+                                          ? 'rose'
+                                          : p.remainingQty <= 5
+                                            ? 'amber'
+                                            : 'neutral'
+                                      }
+                                    >
+                                      {p.remainingQty <= 0 ? 'Sold Out' : `${p.remainingQty} left`}
+                                    </StatusBadge>
+                                  )}
                                 </div>
                                 <div className="mt-1 flex items-baseline gap-2 tabular-nums">
                                   <span className="text-base font-bold text-neutral-900">
@@ -877,39 +1017,48 @@ export function BookingDeskClient({
                               </div>
 
                               <div className="shrink-0">
-                                {qty === 0 ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => adjustQty(p.id, 1)}
-                                    aria-label={`Add ${p.ticketTypeName} ticket`}
-                                    className="inline-flex h-12 items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-4 text-base font-bold text-neutral-950 transition hover:bg-neutral-100 active:bg-neutral-200"
-                                  >
-                                    <Plus className="h-5 w-5" />
-                                    <span>Add</span>
-                                  </button>
-                                ) : (
-                                  <div className="inline-flex h-12 items-center rounded-xl bg-neutral-900 text-white">
+                                {(() => {
+                                  const phaseAtLimit =
+                                    !overbookingActive &&
+                                    p.remainingQty !== null &&
+                                    p.remainingQty !== undefined &&
+                                    qty >= p.remainingQty
+                                  return qty === 0 ? (
                                     <button
                                       type="button"
-                                      onClick={() => adjustQty(p.id, -1)}
-                                      aria-label={`Decrease ${p.ticketTypeName} tickets`}
-                                      className="flex h-12 w-12 items-center justify-center rounded-l-xl transition hover:bg-neutral-800 active:bg-neutral-700"
-                                    >
-                                      <Minus className="h-5 w-5" />
-                                    </button>
-                                    <span className="min-w-[2.5ch] px-1 text-center text-lg font-extrabold tabular-nums">
-                                      {qty}
-                                    </span>
-                                    <button
-                                      type="button"
+                                      disabled={phaseAtLimit}
                                       onClick={() => adjustQty(p.id, 1)}
-                                      aria-label={`Increase ${p.ticketTypeName} tickets`}
-                                      className="flex h-12 w-12 items-center justify-center rounded-r-xl transition hover:bg-neutral-800 active:bg-neutral-700"
+                                      aria-label={`Add ${p.ticketTypeName} ticket`}
+                                      className="inline-flex h-12 items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-4 text-base font-bold text-neutral-950 transition hover:bg-neutral-100 active:bg-neutral-200 disabled:cursor-not-allowed disabled:opacity-45"
                                     >
                                       <Plus className="h-5 w-5" />
+                                      <span>{phaseAtLimit ? 'Sold Out' : 'Add'}</span>
                                     </button>
-                                  </div>
-                                )}
+                                  ) : (
+                                    <div className="inline-flex h-12 items-center rounded-xl bg-neutral-900 text-white">
+                                      <button
+                                        type="button"
+                                        onClick={() => adjustQty(p.id, -1)}
+                                        aria-label={`Decrease ${p.ticketTypeName} tickets`}
+                                        className="flex h-12 w-12 items-center justify-center rounded-l-xl transition hover:bg-neutral-800 active:bg-neutral-700"
+                                      >
+                                        <Minus className="h-5 w-5" />
+                                      </button>
+                                      <span className="min-w-[2.5ch] px-1 text-center text-lg font-extrabold tabular-nums">
+                                        {qty}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={phaseAtLimit}
+                                        onClick={() => adjustQty(p.id, 1)}
+                                        aria-label={`Increase ${p.ticketTypeName} tickets`}
+                                        className="flex h-12 w-12 items-center justify-center rounded-r-xl transition hover:bg-neutral-800 active:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-40"
+                                      >
+                                        <Plus className="h-5 w-5" />
+                                      </button>
+                                    </div>
+                                  )
+                                })()}
                               </div>
                             </div>
 
@@ -1305,33 +1454,84 @@ export function BookingDeskClient({
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
-                  <div>
-                    <FieldLabel tone="dark">WhatsApp / Phone *</FieldLabel>
-                    <TextInput
-                      type="tel"
-                      required
-                      value={phone}
-                      onChange={(e) => {
-                        setPhone(e.target.value)
-                        setPhoneTouched(true)
-                      }}
-                      placeholder="9847012345"
-                      className="border-neutral-700 focus:border-white focus:ring-white/25"
-                    />
-                  </div>
-                  <div>
-                    <FieldLabel tone="dark">Email</FieldLabel>
-                    <TextInput
-                      type="email"
-                      value={email}
-                      onChange={(e) => {
-                        setEmail(e.target.value)
-                        setEmailTouched(true)
-                      }}
-                      placeholder="member@example.com"
-                      className="border-neutral-700 focus:border-white focus:ring-white/25"
-                    />
-                  </div>
+                  {(() => {
+                    const phoneCheck = validateBookingPhone(phone)
+                    const showPhoneError = phoneTouched && phone.trim().length > 0 && !phoneCheck.ok
+                    const emailCheck = validateBookingEmail(email)
+                    const showEmailError = emailTouched && email.trim().length > 0 && !emailCheck.ok
+                    return (
+                      <>
+                        <div>
+                          <FieldLabel tone="dark">WhatsApp / Phone *</FieldLabel>
+                          <TextInput
+                            type="tel"
+                            inputMode="tel"
+                            required
+                            value={phone}
+                            onChange={(e) => {
+                              const raw = e.target.value
+                              // Auto-strip Chrome's leading 0 on 11-digit Indian numbers (e.g. 09447765939 -> 9447765939)
+                              const digits = raw.replace(/\D/g, '')
+                              const nextVal =
+                                !raw.trim().startsWith('+') &&
+                                digits.length === 11 &&
+                                /^0[6-9]\d{9}$/.test(digits)
+                                  ? digits.slice(1)
+                                  : raw
+                              setPhone(nextVal)
+                              setPhoneTouched(true)
+                            }}
+                            onBlur={() => {
+                              setPhoneTouched(true)
+                              const cleaned = sanitizePhoneAutofill(phone)
+                              if (cleaned && cleaned !== phone) {
+                                setPhone(cleaned)
+                              }
+                            }}
+                            placeholder="9847012345"
+                            className={`border-neutral-700 focus:border-white focus:ring-white/25 ${
+                              showPhoneError ? 'border-rose-500 focus:border-rose-400' : ''
+                            }`}
+                          />
+                          {showPhoneError ? (
+                            <p className="mt-1 text-xs font-semibold text-rose-400">
+                              {phoneCheck.error}
+                            </p>
+                          ) : phone.trim().length > 0 && phoneCheck.ok ? (
+                            <p className="mt-1 text-xs font-medium text-emerald-400 tabular-nums">
+                              WhatsApp: +{phoneCheck.whatsappDigits}
+                            </p>
+                          ) : null}
+                        </div>
+                        <div>
+                          <FieldLabel tone="dark">Email</FieldLabel>
+                          <TextInput
+                            type="email"
+                            inputMode="email"
+                            value={email}
+                            onChange={(e) => {
+                              setEmail(e.target.value)
+                              setEmailTouched(true)
+                            }}
+                            onBlur={() => {
+                              setEmailTouched(true)
+                              const trimmed = email.trim()
+                              if (trimmed !== email) setEmail(trimmed)
+                            }}
+                            placeholder="member@example.com"
+                            className={`border-neutral-700 focus:border-white focus:ring-white/25 ${
+                              showEmailError ? 'border-rose-500 focus:border-rose-400' : ''
+                            }`}
+                          />
+                          {showEmailError && (
+                            <p className="mt-1 text-xs font-semibold text-rose-400">
+                              {emailCheck.error}
+                            </p>
+                          )}
+                        </div>
+                      </>
+                    )
+                  })()}
                 </div>
 
                 {/* Payment Mode Tappable Buttons */}
@@ -1405,6 +1605,27 @@ export function BookingDeskClient({
                   </div>
                 )}
 
+                {capacityBlocked && (
+                  <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-950/60 px-3.5 py-2.5 text-xs font-semibold text-rose-200">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                    <span>
+                      {exceedsEventCapacity && capacity?.remaining !== null
+                        ? `Only ${capacity?.remaining} ${capacity?.remaining === 1 ? 'seat' : 'seats'} left — reduce guests (${totalPax} selected).`
+                        : `Selected quantity exceeds remaining tickets for ${exceededPhaseLines[0]?.ticketTypeName}.`}
+                    </span>
+                  </div>
+                )}
+
+                {overbookingActive && hasCapacityConflict && (
+                  <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-950/60 px-3.5 py-2.5 text-xs font-semibold text-amber-200">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                    <span>
+                      Super Admin Overbook Active — this booking will exceed the configured event
+                      capacity / phase limit.
+                    </span>
+                  </div>
+                )}
+
                 <button
                   type="submit"
                   disabled={
@@ -1412,7 +1633,8 @@ export function BookingDeskClient({
                     submitting ||
                     totalPax === 0 ||
                     missingPaxCount > 0 ||
-                    duplicatePaxCount > 0
+                    duplicatePaxCount > 0 ||
+                    capacityBlocked
                   }
                   className={`inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl px-5 text-base font-extrabold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950 disabled:cursor-not-allowed disabled:opacity-45 ${paymentMode === 'RAZORPAY' && totalAmount > 0
                     ? 'bg-white text-neutral-950 hover:bg-neutral-200 active:bg-neutral-300'

@@ -1,6 +1,9 @@
 import type { Payload } from 'payload'
 import type { Event, TicketType, User } from '@/payload-types'
+import { isSuperAdminUser } from '@/access/roles'
+import { validateBookingEmail, validateBookingPhone } from './contact-validation'
 import { signQRPayload } from './crypto'
+import { getEventBookedPax, getEventPhaseSoldCounts } from './event-capacity'
 import { formatBookingClosesLabel, isBookingOpenForEvent } from './event-date'
 import { expandEventTables } from './event-tables'
 import { sendBookingNotifications } from './notifications'
@@ -35,6 +38,7 @@ export interface CreateBookingInput {
   paymentMode?: 'RAZORPAY' | 'CASH' | 'OFFICER_UPI' | 'COMPLIMENTARY' | null
   paymentStatus?: 'paid' | 'pending' | 'refunded'
   notes?: string
+  overrideCapacity?: boolean
   tickets: TicketSelectionInput[]
   tables?: TableAssignmentInput[]
 }
@@ -73,6 +77,22 @@ export async function generateNextBookingCode(
 export async function createFullBooking(input: CreateBookingInput) {
   const { payload, user } = input
 
+  if (!input.holderName?.trim()) {
+    throw new Error('Booking Holder Name is required.')
+  }
+
+  const phoneCheck = validateBookingPhone(input.phone)
+  if (!phoneCheck.ok) {
+    throw new Error(phoneCheck.error)
+  }
+  const normalizedPhone = phoneCheck.normalized
+
+  const emailCheck = validateBookingEmail(input.email)
+  if (!emailCheck.ok) {
+    throw new Error(emailCheck.error)
+  }
+  const normalizedEmail = emailCheck.normalized
+
   if (!input.tickets || input.tickets.length === 0) {
     throw new Error('At least one ticket must be selected.')
   }
@@ -105,6 +125,7 @@ export async function createFullBooking(input: CreateBookingInput) {
       ticketTypeName: string
       paxMultiplier: number
       memberOnly: boolean
+      maxQty: number | null
     }
   >()
 
@@ -122,6 +143,7 @@ export async function createFullBooking(input: CreateBookingInput) {
         ticketTypeName: tt?.name || 'Ticket',
         paxMultiplier: Math.max(1, Number(tt?.paxMultiplier) || 1),
         memberOnly: Boolean(tt?.memberOnly),
+        maxQty: row.maxQty != null && Number(row.maxQty) > 0 ? Math.floor(Number(row.maxQty)) : null,
       })
     }
   }
@@ -134,6 +156,7 @@ export async function createFullBooking(input: CreateBookingInput) {
     ticketTypeName: string
     paxMultiplier: number
     memberOnly: boolean
+    maxQty: number | null
     quantity: number
     paxList: TicketPaxInput[]
   }> = []
@@ -241,8 +264,45 @@ export async function createFullBooking(input: CreateBookingInput) {
     }
   }
 
-  // Release any expired 10-minute pending Razorpay holds before checking duplicates/tables
+  // Release any expired 10-minute pending Razorpay holds before checking capacity/duplicates/tables
   await expireStalePendingBookings(payload, eventDoc.id)
+
+  const allowOverbook = Boolean(input.overrideCapacity) && isSuperAdminUser(user)
+  const eventMaxCapacity =
+    eventDoc.maxCapacity != null && Number(eventDoc.maxCapacity) > 0
+      ? Math.floor(Number(eventDoc.maxCapacity))
+      : null
+  const linesWithMaxQty = resolvedLines.filter((l) => l.maxQty !== null)
+
+  // Pre-insert event capacity & per-phase maxQty enforcement
+  if (!allowOverbook) {
+    if (eventMaxCapacity !== null) {
+      const bookedPax = await getEventBookedPax(payload, eventDoc.id)
+      const remaining = eventMaxCapacity - bookedPax
+      if (totalPax > remaining) {
+        throw new Error(
+          remaining <= 0
+            ? `${eventDoc.name} is sold out (capacity ${eventMaxCapacity} guests).`
+            : `Only ${remaining} ${remaining === 1 ? 'seat' : 'seats'} left for ${eventDoc.name} — this booking needs ${totalPax}.`,
+        )
+      }
+    }
+
+    if (linesWithMaxQty.length > 0) {
+      const soldByPhaseRow = await getEventPhaseSoldCounts(payload, eventDoc.id)
+      for (const line of linesWithMaxQty) {
+        const sold = soldByPhaseRow.get(line.phaseId) || 0
+        const remainingQty = line.maxQty! - sold
+        if (line.quantity > remainingQty) {
+          throw new Error(
+            remainingQty <= 0
+              ? `${line.ticketTypeName} (${line.phaseName}) is sold out (max ${line.maxQty}).`
+              : `Only ${remainingQty} ${line.ticketTypeName} (${line.phaseName}) ${remainingQty === 1 ? 'ticket' : 'tickets'} remaining.`,
+          )
+        }
+      }
+    }
+  }
 
   // Fetch active bookings for this event (used for both duplicate attendee check and table conflict check)
   const activeBookingsRes = await payload.find({
@@ -394,8 +454,8 @@ export async function createFullBooking(input: CreateBookingInput) {
       event: eventDoc.id,
       member: input.memberId ?? undefined,
       holderName: input.holderName.trim(),
-      phone: input.phone.trim(),
-      email: input.email?.trim() || undefined,
+      phone: normalizedPhone,
+      email: normalizedEmail || undefined,
       totalPax,
       totalAmount,
       paidAmount: effectivePaidAmount,
@@ -409,6 +469,38 @@ export async function createFullBooking(input: CreateBookingInput) {
       paymentExpiresAt,
     },
   })
+
+  // Auto-save phone/email onto the linked member record if those fields are currently empty
+  if (input.memberId) {
+    try {
+      const holderMember = await payload.findByID({
+        collection: 'members',
+        id: input.memberId,
+        overrideAccess: true,
+        depth: 0,
+      })
+      if (holderMember) {
+        const contactPatch: { phone?: string; email?: string } = {}
+        if (!holderMember.phone?.trim() && normalizedPhone) {
+          contactPatch.phone = normalizedPhone
+        }
+        if (!holderMember.email?.trim() && normalizedEmail) {
+          contactPatch.email = normalizedEmail
+        }
+        if (Object.keys(contactPatch).length > 0) {
+          await payload.update({
+            collection: 'members',
+            id: input.memberId,
+            overrideAccess: true,
+            data: contactPatch,
+            context: { skipMemberSubsRecompute: true },
+          })
+        }
+      }
+    } catch {
+      // Never fail booking creation if member contact backfill fails
+    }
+  }
 
   // Sign Ed25519 QR payload using event's privateKeyEnc
   let qrSignature = ''
@@ -491,6 +583,43 @@ export async function createFullBooking(input: CreateBookingInput) {
         })
         createdSlots.push(slotDoc)
       }
+    }
+  }
+
+  // Post-insert race-safety recount: if concurrent bookings pushed past capacity or phase maxQty,
+  // immediately cancel this booking before sending any payment links or passes.
+  if (!allowOverbook && (eventMaxCapacity !== null || linesWithMaxQty.length > 0)) {
+    let overflowReason: string | null = null
+
+    if (eventMaxCapacity !== null) {
+      const postBookedPax = await getEventBookedPax(payload, eventDoc.id)
+      if (postBookedPax > eventMaxCapacity) {
+        overflowReason = `${eventDoc.name} is sold out (capacity ${eventMaxCapacity} guests).`
+      }
+    }
+
+    if (!overflowReason && linesWithMaxQty.length > 0) {
+      const postPhaseSold = await getEventPhaseSoldCounts(payload, eventDoc.id)
+      for (const line of linesWithMaxQty) {
+        const sold = postPhaseSold.get(line.phaseId) || 0
+        if (sold > line.maxQty!) {
+          overflowReason = `${line.ticketTypeName} (${line.phaseName}) just sold out (max ${line.maxQty}).`
+          break
+        }
+      }
+    }
+
+    if (overflowReason) {
+      await payload.update({
+        collection: 'bookings',
+        id: booking.id,
+        overrideAccess: true,
+        data: {
+          status: 'cancelled',
+          notes: `[Auto-cancelled: capacity exceeded — ${overflowReason}]`,
+        },
+      })
+      throw new Error(overflowReason)
     }
   }
 

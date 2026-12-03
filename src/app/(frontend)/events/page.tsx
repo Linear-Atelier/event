@@ -56,6 +56,7 @@ async function loadEventListItems(user: NonNullable<Awaited<ReturnType<typeof ge
         isScanOpen: isScanAllowedForEventDate(ev.date, ev.endDate, now),
         bookingCount: bookings.totalDocs,
         totalPax: bookings.docs.reduce((s, b) => s + (b.totalPax || 0), 0),
+        maxCapacity: ev.maxCapacity ?? null,
         totalRevenue: bookings.docs.reduce(
           (s, b) =>
             s + (b.status === 'pay_at_door' || b.paymentStatus === 'pending' ? 0 : b.totalAmount || 0),

@@ -486,48 +486,51 @@ export function FinanceClient({
             { key: nextFyCode, label: nextFyCode },
           ]}
         />
+        <div className='grid grid-cols-1 md:grid-cols-2 gap-3 justify-between items-end'>
+          <div>
+            <FieldLabel htmlFor="finance-scope">Event ({selectedFy})</FieldLabel>
+            <SelectInput
+              id="finance-scope"
+              value={selectedEventValue}
+              onChange={(e) => {
+                setSelectedEventValue(e.target.value)
+                setMessage(null)
+              }}
+            >
+              {eventsInSelectedFy.map((ev) => (
+                <option key={ev.id} value={String(ev.id)}>
+                  {ev.code} — {ev.name}
+                </option>
+              ))}
+              <option value="all">All {selectedFy} Events (View only)</option>
+            </SelectInput>
+          </div>
 
-        <div>
-          <FieldLabel htmlFor="finance-scope">Event ({selectedFy})</FieldLabel>
-          <SelectInput
-            id="finance-scope"
-            value={selectedEventValue}
-            onChange={(e) => {
-              setSelectedEventValue(e.target.value)
-              setMessage(null)
-            }}
-          >
-            {eventsInSelectedFy.map((ev) => (
-              <option key={ev.id} value={String(ev.id)}>
-                {ev.code} — {ev.name}
-              </option>
-            ))}
-            <option value="all">All {selectedFy} Events (View only)</option>
-          </SelectInput>
+          {canExport && (
+            <div className="no-print flex gap-3">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => window.print()}
+                className='flex-1'
+              >
+                <Printer className="h-4 w-4" />
+                Print / PDF
+              </Button>
+              <Button
+                type="button"
+                variant="success"
+                loading={exporting}
+                onClick={handleExportExcel}
+                className='flex-1'
+              >
+                {!exporting && <Download className="h-4 w-4" />}
+                {exporting ? 'Exporting…' : 'Export Excel'}
+              </Button>
+            </div>
+          )}
         </div>
       </div>
-
-      {canExport && (
-        <div className="no-print flex gap-3">
-          <Button
-            type="button"
-            variant="success"
-            loading={exporting}
-            onClick={handleExportExcel}
-          >
-            {!exporting && <Download className="h-4 w-4" />}
-            {exporting ? 'Exporting…' : 'Export Excel'}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => window.print()}
-          >
-            <Printer className="h-4 w-4" />
-            Print / PDF
-          </Button>
-        </div>
-      )}
 
       {/* Summary Metrics */}
       <StatGrid

@@ -2,7 +2,7 @@ import React from 'react'
 import { redirect } from 'next/navigation'
 import { getPayload } from 'payload'
 import config from '@payload-config'
-import { canBookTickets, getDefaultRouteForUser } from '@/access/roles'
+import { canBookTickets, getDefaultRouteForUser, isSuperAdminUser } from '@/access/roles'
 import { getServerUser } from '@/lib/auth'
 import { isEventPast } from '@/lib/event-date'
 import { expireStalePendingBookings } from '@/lib/razorpay'
@@ -52,6 +52,7 @@ export default async function BookingDeskPage(props: {
         }))}
         initialEventId={initialEventId}
         canCreate={canCreate}
+        isSuperAdmin={isSuperAdminUser(user)}
       />
     </main>
   )

@@ -92,6 +92,7 @@ async function loadHomeData(user: NonNullable<Awaited<ReturnType<typeof getServe
       isScanOpen: isScanAllowedForEventDate(nextEventDoc.date, nextEventDoc.endDate, now),
       bookingCount: activeEvBookings.length,
       totalPax: activeEvBookings.reduce((sum, b) => sum + (b.totalPax || 0), 0),
+      maxCapacity: nextEventDoc.maxCapacity ?? null,
       totalRevenue: evBookings.reduce((sum, b) => sum + getNetAmt(b), 0),
     }
   }
@@ -125,16 +126,6 @@ export default async function HomePage() {
     await loadHomeData(user)
 
   const tiles = [
-    ...(allowEvents
-      ? [
-        {
-          href: '/events',
-          label: 'Events',
-          subtitle: `${eventsCount} in ${fyCode}`,
-          icon: Calendar,
-        },
-      ]
-      : []),
     ...(allowBook
       ? [
         {
@@ -172,6 +163,16 @@ export default async function HomePage() {
           label: 'Members',
           subtitle: 'Directory & subscriptions',
           icon: Users,
+        },
+      ]
+      : []),
+    ...(allowEvents
+      ? [
+        {
+          href: '/events',
+          label: 'Events',
+          subtitle: `${eventsCount} in ${fyCode}`,
+          icon: Calendar,
         },
       ]
       : []),
@@ -221,13 +222,14 @@ export default async function HomePage() {
           Quick Actions
         </h2>
         <div className="grid grid-cols-2 gap-3">
-          {tiles.map((tile) => {
+          {tiles.map((tile, idx) => {
             const Icon = tile.icon
+            const isOddLast = tiles.length % 2 === 1 && idx === tiles.length - 1
             return (
               <Link
                 key={tile.href}
                 href={tile.href}
-                className="group flex min-h-[132px] flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-4 transition hover:border-neutral-400 active:bg-neutral-50 sm:p-5"
+                className={`group flex min-h-[132px] flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-4 transition hover:border-neutral-400 active:bg-neutral-50 sm:p-5 ${isOddLast ? 'col-span-2' : ''}`}
               >
                 <div className="flex items-center justify-between">
                   <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-neutral-100 text-neutral-900 transition group-hover:bg-neutral-900 group-hover:text-white">

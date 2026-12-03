@@ -320,6 +320,7 @@ export default async function EventDetailPage(props: {
           date: event.date,
           endDate: event.endDate || null,
           venue: event.venue,
+          maxCapacity: event.maxCapacity ?? null,
           color: event.color || 'sky',
           publicKey: event.publicKey,
           isScanOpen: isScanAllowedForEventDate(event.date, event.endDate),

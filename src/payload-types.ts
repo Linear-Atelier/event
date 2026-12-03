@@ -389,6 +389,10 @@ export interface Event {
   endDate?: string | null;
   venue: string;
   /**
+   * Maximum total guests (pax) across all active bookings. Leave blank for unlimited. Couple = 2 guests.
+   */
+  maxCapacity?: number | null;
+  /**
    * Define each pricing phase (e.g. Early-Bird, Phase 1, Final Phase) with optional auto-start/end dates, and select reusable Ticket Types from the dropdown.
    */
   phases?:
@@ -946,6 +950,7 @@ export interface EventsSelect<T extends boolean = true> {
   date?: T;
   endDate?: T;
   venue?: T;
+  maxCapacity?: T;
   phases?:
     | T
     | {

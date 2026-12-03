@@ -61,8 +61,10 @@ export default buildConfig({
     outputFile: path.resolve(dirname, 'payload-types.ts'),
   },
   db: postgresAdapter({
+    push: false,
     pool: {
       connectionString: process.env.DATABASE_URL || '',
+      max: 10,
     },
     beforeSchemaInit: [
       ({ schema }) => ({
@@ -78,13 +80,4 @@ export default buildConfig({
     transformers: [sharpTransformer()],
   },
 })
-
-// Force in-memory Payload singleton in Next.js dev server to reload Drizzle schema on config change
-const globalWithPayload = globalThis as unknown as {
-  _payload?: Map<string, { reload?: boolean | Promise<void> }>
-}
-const cachedPayload = globalWithPayload._payload?.get('default')
-if (cachedPayload && cachedPayload.reload !== true && !(cachedPayload.reload instanceof Promise)) {
-  cachedPayload.reload = true
-}
 
