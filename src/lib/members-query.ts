@@ -1,8 +1,27 @@
 import type { Payload, Where } from 'payload'
+import { sql } from '@payloadcms/db-postgres/drizzle'
+import { hasAnyRole } from '@/access/roles'
 import { compareFinancialYearCodesDesc } from '@/lib/financial-year'
 import { buildMemberSubscriptionLedger } from '@/lib/subscription-ledger'
 import type { MemberRow, MemberSubRow } from '@/components/MembersClient'
 import type { User } from '@/payload-types'
+
+export interface HandlerOption {
+  id: number
+  name: string
+  phone: string | null
+  email: string | null
+  isActiveHandler: boolean
+  assignedCount: number
+  activeAssignedCount: number
+  archivedAssignedCount: number
+}
+
+export interface UnassignedCounts {
+  total: number
+  active: number
+  archived: number
+}
 
 export type MemberStatusFilter =
   | 'all'
@@ -25,6 +44,10 @@ export interface MembersPageStats {
   currentFyCollected: number
   currentFyExpected: number
   totalArrears: number
+  withPhone: number
+  withDob: number
+  withEmail: number
+  withAddress: number
 }
 
 export interface MembersPageResult {
@@ -35,6 +58,76 @@ export interface MembersPageResult {
   totalPages: number
   stats: MembersPageStats
   matchingEmailDueIds: number[]
+  matchingMemberIds: number[]
+}
+
+export async function fetchHandlerDirectory(params: {
+  payload: Payload
+  user: User
+}): Promise<{ handlers: HandlerOption[]; unassignedCounts: UnassignedCounts }> {
+  const { payload, user } = params
+  const [usersRes, aggRes] = await Promise.all([
+    payload.find({
+      collection: 'users',
+      user,
+      overrideAccess: false,
+      sort: 'name',
+      limit: 200,
+      depth: 0,
+    }),
+    payload.db.drizzle.execute(sql`
+      SELECT
+        handler_id AS "handlerId",
+        COUNT(*)::int AS "total",
+        COUNT(*) FILTER (WHERE COALESCE(is_archived, false) = false)::int AS "active",
+        COUNT(*) FILTER (WHERE COALESCE(is_archived, false) = true)::int AS "archived"
+      FROM members
+      GROUP BY handler_id
+    `),
+  ])
+
+  const countsByHandlerId = new Map<number, UnassignedCounts>()
+  const unassignedCounts: UnassignedCounts = { total: 0, active: 0, archived: 0 }
+
+  for (const row of aggRes.rows as Array<{
+    handlerId: number | null
+    total?: number
+    active?: number
+    archived?: number
+  }>) {
+    const counts: UnassignedCounts = {
+      total: Number(row.total) || 0,
+      active: Number(row.active) || 0,
+      archived: Number(row.archived) || 0,
+    }
+    if (row.handlerId === null || row.handlerId === undefined) {
+      unassignedCounts.total = counts.total
+      unassignedCounts.active = counts.active
+      unassignedCounts.archived = counts.archived
+    } else {
+      countsByHandlerId.set(Number(row.handlerId), counts)
+    }
+  }
+
+  const handlers: HandlerOption[] = []
+  for (const u of usersRes.docs) {
+    const id = Number(u.id)
+    const isActiveHandler = hasAnyRole(u, ['member_manager'])
+    const counts = countsByHandlerId.get(id) || { total: 0, active: 0, archived: 0 }
+    if (!isActiveHandler && counts.total === 0) continue
+    handlers.push({
+      id,
+      name: u.name,
+      phone: u.phone || null,
+      email: u.email || null,
+      isActiveHandler,
+      assignedCount: counts.total,
+      activeAssignedCount: counts.active,
+      archivedAssignedCount: counts.archived,
+    })
+  }
+
+  return { handlers, unassignedCounts }
 }
 
 export const MEMBERS_PAGE_SIZE = 50
@@ -160,10 +253,15 @@ export async function fetchMembersPage(params: {
   let currentFyCollected = 0
   let currentFyExpected = 0
   let totalArrears = 0
+  let withPhone = 0
+  let withDob = 0
+  let withEmail = 0
+  let withAddress = 0
 
   const q = search.trim().toLowerCase()
   const matched: MemberRow[] = []
   const matchingEmailDueIds: number[] = []
+  const matchingMemberIds: number[] = []
 
   for (const m of allRows) {
     const ledger = buildMemberSubscriptionLedger({
@@ -176,6 +274,10 @@ export async function fetchMembersPage(params: {
 
     const isAutoInactive = !m.isArchived && (m.subsStatus === 'inactive' || ledger.isAutoInactive)
     if (m.youth) youth += 1
+    if (m.phone?.trim()) withPhone += 1
+    if (m.dob?.trim()) withDob += 1
+    if (m.email?.trim()) withEmail += 1
+    if (m.address?.trim()) withAddress += 1
     if (m.isArchived) archived += 1
     else if (m.subsStatus === 'active') active += 1
     else if (isAutoInactive) inactive += 1
@@ -211,6 +313,7 @@ export async function fetchMembersPage(params: {
     }
 
     matched.push(m)
+    matchingMemberIds.push(m.id)
     if (ledger.unpaidYears.length > 0 && m.email) {
       matchingEmailDueIds.push(m.id)
     }
@@ -245,7 +348,12 @@ export async function fetchMembersPage(params: {
       currentFyCollected,
       currentFyExpected,
       totalArrears,
+      withPhone,
+      withDob,
+      withEmail,
+      withAddress,
     },
     matchingEmailDueIds,
+    matchingMemberIds,
   }
 }

@@ -10,7 +10,7 @@ import {
 } from '@/access/roles'
 import { getServerUser } from '@/lib/auth'
 import { getFinancialYearForDate } from '@/lib/financial-year'
-import { fetchMembersPage, MEMBERS_PAGE_SIZE } from '@/lib/members-query'
+import { fetchHandlerDirectory, fetchMembersPage, MEMBERS_PAGE_SIZE } from '@/lib/members-query'
 import { MembersClient } from '@/components/MembersClient'
 
 export const dynamic = 'force-dynamic'
@@ -24,7 +24,7 @@ export default async function MembersPage() {
   const currentFy = getFinancialYearForDate(new Date())
   const scopeToOwnHandler = hasAnyRole(user, ['member_manager'])
 
-  const [initialPage, totalCountRes, usersRes, portalSettings] = await Promise.all([
+  const [initialPage, totalCountRes, handlerDirectory, portalSettings] = await Promise.all([
     fetchMembersPage({
       payload,
       user,
@@ -40,14 +40,7 @@ export default async function MembersPage() {
           overrideAccess: false,
         })
       : Promise.resolve(null),
-    payload.find({
-      collection: 'users',
-      user,
-      overrideAccess: false,
-      sort: 'name',
-      limit: 200,
-      depth: 0,
-    }),
+    fetchHandlerDirectory({ payload, user }),
     payload
       .findGlobal({
         slug: 'portal-settings',
@@ -56,22 +49,14 @@ export default async function MembersPage() {
       .catch(() => null),
   ])
 
-  const handlerOptions = usersRes.docs
-    .filter((u) => hasAnyRole(u, ['member_manager']))
-    .map((u) => ({
-      id: Number(u.id),
-      name: u.name,
-      phone: u.phone || null,
-      email: u.email || null,
-    }))
-
   const totalMembersCount = totalCountRes ? totalCountRes.totalDocs : initialPage.stats.total
 
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 lg:max-w-5xl pb-24">
       <MembersClient
         initialPage={initialPage}
-        handlers={handlerOptions}
+        handlers={handlerDirectory.handlers}
+        initialUnassignedCounts={handlerDirectory.unassignedCounts}
         currentFyCode={currentFy.code}
         canManage={canManageMembers(user)}
         whatsappRemindersEnabled={Boolean(portalSettings?.enableWhatsappSubsReminders)}

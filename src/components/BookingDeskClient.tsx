@@ -805,11 +805,11 @@ export function BookingDeskClient({
   const isSoldOutBlocked = Boolean(capacity?.isFull && !overbookingActive)
 
   const paymentOptions = [
-    { key: 'RAZORPAY', label: 'Razorpay' },
-    { key: 'CASH', label: 'Cash' },
-    { key: 'OFFICER_UPI', label: 'Officer UPI' },
-    { key: 'PAY_AT_DOOR', label: 'Pay at Door' },
-    { key: 'COMPLIMENTARY', label: 'Complimentary (₹0)' },
+    { key: 'RAZORPAY', label: 'Razorpay', size: 'full' },
+    { key: 'CASH', label: 'Cash', size: 'half' },
+    { key: 'OFFICER_UPI', label: 'Officer UPI', size: 'half' },
+    { key: 'PAY_AT_DOOR', label: 'Pay at Door', size: 'half' },
+    { key: 'COMPLIMENTARY', label: 'Complimentary', size: 'half' },
   ] as const
 
   return (
@@ -832,13 +832,12 @@ export function BookingDeskClient({
       {/* Event Capacity Progress Strip */}
       {capacity && capacity.maxCapacity !== null && (
         <div
-          className={`rounded-2xl border px-4 py-3 ${
-            capacity.isFull
-              ? 'border-rose-300 bg-rose-50 text-rose-950'
-              : capacity.isNearlyFull
-                ? 'border-amber-300 bg-amber-50 text-amber-950'
-                : 'border-neutral-200 bg-white text-neutral-900'
-          }`}
+          className={`rounded-2xl border px-4 py-3 ${capacity.isFull
+            ? 'border-rose-300 bg-rose-50 text-rose-950'
+            : capacity.isNearlyFull
+              ? 'border-amber-300 bg-amber-50 text-amber-950'
+              : 'border-neutral-200 bg-white text-neutral-900'
+            }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <div className="font-extrabold tabular-nums">
@@ -849,9 +848,8 @@ export function BookingDeskClient({
                 <StatusBadge tone="rose">SOLD OUT</StatusBadge>
               ) : (
                 <span
-                  className={`text-xs font-bold tabular-nums ${
-                    capacity.isNearlyFull ? 'text-amber-800' : 'text-neutral-600'
-                  }`}
+                  className={`text-xs font-bold tabular-nums ${capacity.isNearlyFull ? 'text-amber-800' : 'text-neutral-600'
+                    }`}
                 >
                   {capacity.remaining} {capacity.remaining === 1 ? 'seat' : 'seats'} left
                 </span>
@@ -860,13 +858,12 @@ export function BookingDeskClient({
           </div>
           <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-neutral-200/80">
             <div
-              className={`h-full rounded-full transition-all ${
-                capacity.isFull
-                  ? 'bg-rose-600'
-                  : capacity.isNearlyFull
-                    ? 'bg-amber-500'
-                    : 'bg-emerald-600'
-              }`}
+              className={`h-full rounded-full transition-all ${capacity.isFull
+                ? 'bg-rose-600'
+                : capacity.isNearlyFull
+                  ? 'bg-amber-500'
+                  : 'bg-emerald-600'
+                }`}
               style={{ width: `${capacity.pctFull ?? 0}%` }}
             />
           </div>
@@ -1474,8 +1471,8 @@ export function BookingDeskClient({
                               const digits = raw.replace(/\D/g, '')
                               const nextVal =
                                 !raw.trim().startsWith('+') &&
-                                digits.length === 11 &&
-                                /^0[6-9]\d{9}$/.test(digits)
+                                  digits.length === 11 &&
+                                  /^0[6-9]\d{9}$/.test(digits)
                                   ? digits.slice(1)
                                   : raw
                               setPhone(nextVal)
@@ -1489,9 +1486,8 @@ export function BookingDeskClient({
                               }
                             }}
                             placeholder="9847012345"
-                            className={`border-neutral-700 focus:border-white focus:ring-white/25 ${
-                              showPhoneError ? 'border-rose-500 focus:border-rose-400' : ''
-                            }`}
+                            className={`border-neutral-700 focus:border-white focus:ring-white/25 ${showPhoneError ? 'border-rose-500 focus:border-rose-400' : ''
+                              }`}
                           />
                           {showPhoneError ? (
                             <p className="mt-1 text-xs font-semibold text-rose-400">
@@ -1519,9 +1515,8 @@ export function BookingDeskClient({
                               if (trimmed !== email) setEmail(trimmed)
                             }}
                             placeholder="member@example.com"
-                            className={`border-neutral-700 focus:border-white focus:ring-white/25 ${
-                              showEmailError ? 'border-rose-500 focus:border-rose-400' : ''
-                            }`}
+                            className={`border-neutral-700 focus:border-white focus:ring-white/25 ${showEmailError ? 'border-rose-500 focus:border-rose-400' : ''
+                              }`}
                           />
                           {showEmailError && (
                             <p className="mt-1 text-xs font-semibold text-rose-400">
@@ -1545,11 +1540,13 @@ export function BookingDeskClient({
                           key={opt.key}
                           type="button"
                           onClick={() => setPaymentMode(opt.key)}
-                          className={`min-h-12 rounded-xl border px-3 text-sm font-bold transition ${opt.key === 'COMPLIMENTARY' ? 'col-span-2' : ''
-                            } ${active
+                          className={`min-h-12 rounded-xl border px-3 text-sm font-bold transition
+                            ${active
                               ? 'border-emerald-400 bg-emerald-500 text-neutral-950'
                               : 'border-neutral-700 bg-neutral-900 text-neutral-100 hover:border-emerald-500/60 hover:bg-neutral-800'
-                            }`}
+                            }
+                            ${opt.size === 'half' ? 'col-span-1' : 'col-span-2'}
+                            `}
                         >
                           {opt.label}
                         </button>

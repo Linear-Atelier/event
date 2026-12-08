@@ -4,7 +4,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   AlertTriangle,
+  ArrowRightLeft,
   Bell,
+  Calendar,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -29,9 +31,11 @@ import {
 import { MEMBER_TITLES, type MemberTitle } from '@/lib/member-subscriptions'
 import {
   MEMBERS_PAGE_SIZE,
+  type HandlerOption,
   type MembersPageResult,
   type MembersPageStats,
   type MemberStatusFilter,
+  type UnassignedCounts,
 } from '@/lib/members-query'
 import {
   compareFinancialYearCodesDesc,
@@ -97,16 +101,10 @@ export interface MemberRow {
   subscriptions: MemberSubRow[]
 }
 
-interface HandlerOption {
-  id: number
-  name: string
-  phone: string | null
-  email: string | null
-}
-
 interface MembersClientProps {
   initialPage: MembersPageResult
   handlers: HandlerOption[]
+  initialUnassignedCounts: UnassignedCounts
   currentFyCode: string
   canManage: boolean
   whatsappRemindersEnabled: boolean
@@ -135,6 +133,7 @@ function normalizeWaDigits(phone: string): string {
 export function MembersClient({
   initialPage,
   handlers,
+  initialUnassignedCounts,
   currentFyCode,
   canManage,
   whatsappRemindersEnabled,
@@ -144,6 +143,7 @@ export function MembersClient({
 }: MembersClientProps) {
   const router = useRouter()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const headerCheckboxRef = useRef<HTMLInputElement | null>(null)
   const fetchSeqRef = useRef(0)
   const didMountSearchRef = useRef(false)
 
@@ -155,6 +155,14 @@ export function MembersClient({
   const [matchingEmailDueIds, setMatchingEmailDueIds] = useState<number[]>(
     initialPage.matchingEmailDueIds,
   )
+  const [matchingMemberIds, setMatchingMemberIds] = useState<number[]>(
+    initialPage.matchingMemberIds,
+  )
+  const [handlerList, setHandlerList] = useState<HandlerOption[]>(handlers)
+  const [unassignedCounts, setUnassignedCounts] = useState<UnassignedCounts>(
+    initialUnassignedCounts,
+  )
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [loadedAll, setLoadedAll] = useState(!initialScopedToOwn)
   const [loadingPage, setLoadingPage] = useState(false)
   const [search, setSearch] = useState('')
@@ -205,10 +213,42 @@ export function MembersClient({
   const [savingMember, setSavingMember] = useState(false)
   const [memberError, setMemberError] = useState<string | null>(null)
 
-  const handlerNameById = useMemo(
-    () => new Map(handlers.map((h) => [h.id, h.name])),
-    [handlers],
+  // Batch Reassign Handler Modal
+  const [reassignModalOpen, setReassignModalOpen] = useState(false)
+  const [reassignMode, setReassignMode] = useState<'selected' | 'from_handler'>('from_handler')
+  const [reassignFromHandler, setReassignFromHandler] = useState<string>('')
+  const [reassignToHandler, setReassignToHandler] = useState<string>('')
+  const [reassignIncludeArchived, setReassignIncludeArchived] = useState(true)
+  const [reassigning, setReassigning] = useState(false)
+  const [reassignError, setReassignError] = useState<string | null>(null)
+
+  const handlerById = useMemo(
+    () => new Map(handlerList.map((h) => [h.id, h])),
+    [handlerList],
   )
+  const handlerNameById = useMemo(
+    () => new Map(handlerList.map((h) => [h.id, h.name])),
+    [handlerList],
+  )
+  const activeHandlers = useMemo(
+    () => handlerList.filter((h) => h.isActiveHandler),
+    [handlerList],
+  )
+  const formerHandlersWithMembers = useMemo(
+    () => handlerList.filter((h) => !h.isActiveHandler && h.assignedCount > 0),
+    [handlerList],
+  )
+  const sourceHandlerOptions = useMemo(
+    () => [
+      ...formerHandlersWithMembers,
+      ...activeHandlers.filter((h) => h.assignedCount > 0),
+    ],
+    [formerHandlersWithMembers, activeHandlers],
+  )
+  const activeFilterHandler = useMemo(() => {
+    const id = Number(handlerFilter)
+    return Number.isInteger(id) && id > 0 ? handlerById.get(id) || null : null
+  }, [handlerFilter, handlerById])
 
   // Selectable FY options for Profile "Member Since" & "Add Earlier Year"
   const selectableFys = useMemo(() => {
@@ -272,6 +312,7 @@ export function MembersClient({
         setTotalPages(data.totalPages)
         setStats(data.stats)
         setMatchingEmailDueIds(data.matchingEmailDueIds)
+        setMatchingMemberIds(data.matchingMemberIds || [])
         if (opts.markLoadedAll || targetHandler !== String(currentUser.id)) {
           setLoadedAll(true)
         }
@@ -298,6 +339,7 @@ export function MembersClient({
       return
     }
     const timer = setTimeout(() => {
+      setSelectedIds(new Set())
       void fetchPage({ page: 1, q: search })
     }, 250)
     return () => clearTimeout(timer)
@@ -305,6 +347,154 @@ export function MembersClient({
   }, [search])
 
   const filteredMembers = members
+
+  const allPageSelected =
+    filteredMembers.length > 0 && filteredMembers.every((m) => selectedIds.has(m.id))
+  const somePageSelected = filteredMembers.some((m) => selectedIds.has(m.id))
+
+  useEffect(() => {
+    if (headerCheckboxRef.current) {
+      headerCheckboxRef.current.indeterminate = somePageSelected && !allPageSelected
+    }
+  }, [somePageSelected, allPageSelected])
+
+  function toggleSelectMember(id: number) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function toggleSelectPage() {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (allPageSelected) {
+        for (const m of filteredMembers) next.delete(m.id)
+      } else {
+        for (const m of filteredMembers) next.add(m.id)
+      }
+      return next
+    })
+  }
+
+  function selectAllMatching() {
+    setSelectedIds(new Set(matchingMemberIds))
+  }
+
+  function clearSelection() {
+    setSelectedIds(new Set())
+  }
+
+  function openReassignModal(mode: 'selected' | 'from_handler', presetFrom?: string) {
+    if (!canManage) return
+    setReassignMode(mode)
+    if (presetFrom !== undefined) {
+      setReassignFromHandler(presetFrom)
+    } else if (handlerFilter === 'unassigned' && unassignedCounts.total > 0) {
+      setReassignFromHandler('unassigned')
+    } else if (
+      handlerFilter !== 'all' &&
+      handlerFilter !== 'unassigned' &&
+      (handlerById.get(Number(handlerFilter))?.assignedCount || 0) > 0
+    ) {
+      setReassignFromHandler(handlerFilter)
+    } else if (formerHandlersWithMembers.length > 0) {
+      setReassignFromHandler(String(formerHandlersWithMembers[0].id))
+    } else if (sourceHandlerOptions.length > 0) {
+      setReassignFromHandler(String(sourceHandlerOptions[0].id))
+    } else if (unassignedCounts.total > 0) {
+      setReassignFromHandler('unassigned')
+    } else {
+      setReassignFromHandler('')
+    }
+    setReassignToHandler('')
+    setReassignIncludeArchived(true)
+    setReassignError(null)
+    setReassignModalOpen(true)
+  }
+
+  async function handleReassignSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!canManage || reassigning) return
+    if (!reassignToHandler) {
+      setReassignError('Please choose a target handler (or Unassigned).')
+      return
+    }
+
+    const targetHandlerId =
+      reassignToHandler === 'unassigned' ? null : Number(reassignToHandler)
+
+    if (reassignMode === 'selected' && selectedIds.size === 0) {
+      setReassignError('No members selected.')
+      return
+    }
+    if (reassignMode === 'from_handler' && !reassignFromHandler) {
+      setReassignError('Please choose a source handler.')
+      return
+    }
+
+    setReassigning(true)
+    setReassignError(null)
+    try {
+      const payloadBody =
+        reassignMode === 'selected'
+          ? {
+            mode: 'ids',
+            memberIds: Array.from(selectedIds),
+            targetHandlerId,
+          }
+          : {
+            mode: 'from_handler',
+            fromHandlerId:
+              reassignFromHandler === 'unassigned'
+                ? 'unassigned'
+                : Number(reassignFromHandler),
+            targetHandlerId,
+            includeArchived: reassignIncludeArchived,
+          }
+
+      const res = await fetch('/api/members/reassign-handler', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payloadBody),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setReassignError(data.error || 'Failed to reassign handler.')
+        return
+      }
+
+      const nextHandlers: HandlerOption[] = data.handlers || handlerList
+      setHandlerList(nextHandlers)
+      if (data.unassignedCounts) setUnassignedCounts(data.unassignedCounts)
+      setSelectedIds(new Set())
+      setReassignModalOpen(false)
+
+      const count = Number(data.updatedCount) || 0
+      setToast(
+        `Reassigned ${count} ${count === 1 ? 'member' : 'members'} to ${data.targetHandlerName || 'Unassigned'}.`,
+      )
+
+      const currentFilterStillExists =
+        handlerFilter === 'all' ||
+        handlerFilter === 'unassigned' ||
+        nextHandlers.some((h) => String(h.id) === handlerFilter)
+
+      if (!currentFilterStillExists) {
+        setHandlerFilter('all')
+        await fetchPage({ page: 1, handler: 'all', markLoadedAll: true })
+      } else {
+        await fetchPage({ page })
+      }
+    } catch {
+      setReassignError('Network error while reassigning handler.')
+    } finally {
+      setReassigning(false)
+    }
+  }
 
   const subsModalMember = useMemo(
     () => (subsModalMemberId ? members.find((m) => m.id === subsModalMemberId) || null : null),
@@ -698,6 +888,7 @@ export function MembersClient({
   }
 
   async function handleLoadAllMembers(nextHandlerFilter = 'all') {
+    setSelectedIds(new Set())
     setHandlerFilter(nextHandlerFilter)
     await fetchPage({
       page: 1,
@@ -801,7 +992,7 @@ export function MembersClient({
       return null
     }
     return (
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
 
         <div className="flex flex-wrap items-center gap-1">
           {ledger.unpaidYears.map((fyCode) => {
@@ -856,6 +1047,84 @@ export function MembersClient({
         ]}
       />
 
+      {/* Profile Data Completeness Strip (Phone & DOB prioritized) */}
+      <div className="grid grid-cols-2 overflow-hidden rounded-2xl border border-neutral-200 bg-white lg:grid-cols-4">
+        {[
+          {
+            label: 'Phone',
+            count: stats.withPhone,
+            icon: Phone,
+            priority: true,
+          },
+          {
+            label: 'DOB',
+            count: stats.withDob,
+            icon: Calendar,
+            priority: true,
+          },
+          {
+            label: 'Email',
+            count: stats.withEmail,
+            icon: Mail,
+            priority: false,
+          },
+          {
+            label: 'Address',
+            count: stats.withAddress,
+            icon: MapPin,
+            priority: false,
+          },
+        ].map((item, idx) => {
+          const Icon = item.icon
+          const pct = stats.total > 0 ? Math.round((item.count / stats.total) * 100) : 0
+          return (
+            <div
+              key={item.label}
+              className={`px-3.5 py-2 sm:px-4 sm:py-2.5 ${
+                idx % 2 === 1 ? 'border-l border-neutral-200' : ''
+              } ${idx >= 2 ? 'border-t border-neutral-200 lg:border-l lg:border-t-0' : ''}`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-neutral-600">
+                  <Icon className="h-3.5 w-3.5 text-neutral-500" />
+                  {item.label}
+                </span>
+                {item.priority && (
+                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-900">
+                    Priority
+                  </span>
+                )}
+              </div>
+              <div className="mt-0.5 flex items-baseline justify-between gap-2 tabular-nums">
+                <span className="text-sm font-extrabold text-neutral-950">
+                  {item.count}
+                  <span className="font-semibold text-neutral-400"> / {stats.total}</span>
+                </span>
+                <span
+                  className={`text-xs font-bold ${
+                    pct >= 80
+                      ? 'text-emerald-700'
+                      : item.priority && pct < 50
+                        ? 'text-amber-700'
+                        : 'text-neutral-600'
+                  }`}
+                >
+                  {pct}%
+                </span>
+              </div>
+              <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-neutral-100">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    item.priority ? 'bg-amber-500' : 'bg-neutral-400'
+                  }`}
+                  style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
+                />
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
       {toast && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-950">
           <span>{toast}</span>
@@ -895,14 +1164,16 @@ export function MembersClient({
 
       {/* Search & Filters */}
       <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-12">
 
           <SelectInput
+            className='sm:col-span-3'
             aria-label="Filter by C/Member handler"
             value={handlerFilter}
             disabled={loadingPage}
             onChange={(e) => {
               const val = e.target.value
+              setSelectedIds(new Set())
               setHandlerFilter(val)
               void fetchPage({
                 page: 1,
@@ -915,13 +1186,14 @@ export function MembersClient({
               {loadedAll ? 'All Members' : `Load All Members (${totalMembersCount})`}
             </option>
             <option value="unassigned">Unassigned</option>
-            {handlers.map((h) => (
+            {handlerList.map((h) => (
               <option key={h.id} value={String(h.id)}>
                 Assigned to {h.name}
+                {!h.isActiveHandler ? ` (Former · ${h.assignedCount})` : ''}
               </option>
             ))}
           </SelectInput>
-          <div className="relative sm:col-span-1">
+          <div className="relative sm:col-span-3">
             <Search className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-neutral-500" />
             <TextInput
               type="text"
@@ -933,20 +1205,36 @@ export function MembersClient({
           </div>
 
           {canManage && (
-            <div className="flex flex-wrap items-center justify-end gap-2.5">
-              <Button type="button" variant="primary" className='flex-1' onClick={() => openMemberModal('new')}>
+            <div className="sm:col-span-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
+              <Button
+                type="button"
+                variant="success"
+                className="col-span-2 sm:flex-1"
+                onClick={() => openMemberModal('new')}
+              >
                 <Plus className="h-4 w-4" />
                 Add Member
               </Button>
               <Button
                 type="button"
-                variant="success"
+                variant="secondary"
+                onClick={() =>
+                  openReassignModal(selectedIds.size > 0 ? 'selected' : 'from_handler')
+                }
+                className="sm:flex-1"
+              >
+                <ArrowRightLeft className="h-4 w-4" />
+                Reassign
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
                 loading={exporting}
                 onClick={handleExportExcel}
-                className='flex-1'
+                className="sm:flex-1"
               >
                 {!exporting && <Download className="h-4 w-4" />}
-                {exporting ? 'Exporting…' : 'Export Excel'}
+                {exporting ? 'Exporting…' : 'Export'}
               </Button>
             </div>
           )}
@@ -988,6 +1276,7 @@ export function MembersClient({
             type="button"
             disabled={loadingPage}
             onClick={() => {
+              setSelectedIds(new Set())
               setStatusFilter(pill.key)
               void fetchPage({ page: 1, status: pill.key })
             }}
@@ -1000,6 +1289,74 @@ export function MembersClient({
           </button>
         ))}
       </div>
+
+      {/* Former Handler Notice Banner */}
+      {canManage &&
+        activeFilterHandler &&
+        !activeFilterHandler.isActiveHandler &&
+        activeFilterHandler.assignedCount > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+              <span>
+                <span className="font-extrabold">{activeFilterHandler.name}</span> is no longer a
+                Member Manager, but still has{' '}
+                <span className="font-extrabold tabular-nums">
+                  {activeFilterHandler.assignedCount}
+                </span>{' '}
+                assigned {activeFilterHandler.assignedCount === 1 ? 'member' : 'members'}.
+              </span>
+            </div>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => openReassignModal('from_handler', String(activeFilterHandler.id))}
+            >
+              <ArrowRightLeft className="h-4 w-4" />
+              Transfer All ({activeFilterHandler.assignedCount})…
+            </Button>
+          </div>
+        )}
+
+      {/* Bulk Selection Action Bar */}
+      {canManage && selectedIds.size > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-900 bg-neutral-900 px-4 py-2.5 text-sm text-white">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="font-extrabold tabular-nums">
+              {selectedIds.size} {selectedIds.size === 1 ? 'member' : 'members'} selected
+            </span>
+            {allPageSelected &&
+              matchingMemberIds.length > filteredMembers.length &&
+              selectedIds.size < matchingMemberIds.length && (
+                <button
+                  type="button"
+                  onClick={selectAllMatching}
+                  className="text-xs font-bold text-amber-300 underline underline-offset-2 hover:text-amber-200"
+                >
+                  Select all {matchingMemberIds.length} matching members
+                </button>
+              )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openReassignModal('selected')}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-extrabold text-neutral-950 hover:bg-neutral-100"
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5" />
+              Reassign Handler…
+            </button>
+            <button
+              type="button"
+              onClick={clearSelection}
+              className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-neutral-700 px-2.5 text-xs font-bold text-neutral-200 hover:bg-neutral-800"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Mobile Member Cards */}
       <div
@@ -1015,28 +1372,41 @@ export function MembersClient({
           filteredMembers.map((m) => {
             const ledger = ledgerByMemberId.get(m.id)!
             const hasUnpaid = ledger.unpaidYears.length > 0
+            const isSelected = selectedIds.has(m.id)
             return (
               <div
                 key={m.id}
-                className="overflow-hidden rounded-2xl border border-neutral-200 bg-white"
+                className={`overflow-hidden rounded-2xl border bg-white ${isSelected ? 'border-neutral-900 ring-1 ring-neutral-900' : 'border-neutral-200'
+                  }`}
               >
                 <div className="p-4">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-base font-extrabold text-neutral-950">
-                        {m.title ? `${m.title} ` : ''}
-                        {m.fullName}
-                        {m.nickname && (
-                          <span className="ml-1.5 font-semibold text-neutral-500">
-                            ({m.nickname})
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs font-semibold text-neutral-600 tabular-nums">
-                        {m.refNo && <span>REF #{m.refNo}</span>}
-                        {m.memberCode && <span>· {m.memberCode}</span>}
-                        {m.subscriptionAmount && <span>· ₹{m.subscriptionAmount}/yr</span>}
-                        {/* {m.handlerName && <span>· C/M: {m.handlerName}</span>} */}
+                    <div className="flex min-w-0 items-start gap-2.5">
+                      {canManage && (
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectMember(m.id)}
+                          aria-label={`Select ${m.fullName}`}
+                          className="mt-0.5 h-5 w-5 shrink-0 rounded accent-neutral-900"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-base font-extrabold text-neutral-950">
+                          {m.title ? `${m.title} ` : ''}
+                          {m.fullName}
+                          {m.nickname && (
+                            <span className="ml-1.5 font-semibold text-neutral-500">
+                              ({m.nickname})
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs font-semibold text-neutral-600 tabular-nums">
+                          {m.refNo && <span>REF #{m.refNo}</span>}
+                          {m.memberCode && <span>· {m.memberCode}</span>}
+                          {m.subscriptionAmount && <span>· ₹{m.subscriptionAmount}/yr</span>}
+                          {/* {m.handlerName && <span>· C/M: {m.handlerName}</span>} */}
+                        </div>
                       </div>
                     </div>
                     <div className="flex flex-col gap-0.5">
@@ -1121,7 +1491,20 @@ export function MembersClient({
         <table className="min-w-full divide-y divide-neutral-200 text-left text-sm">
           <thead className="bg-neutral-50 text-xs font-bold uppercase tracking-wide text-neutral-600">
             <tr>
-              <th className="px-4 py-3.5">REF / Code</th>
+              {canManage && (
+                <th className="flex items-center w-10 px-4 py-3.5  pr-0">
+                  <input
+                    ref={headerCheckboxRef}
+                    type="checkbox"
+                    checked={allPageSelected}
+                    onChange={toggleSelectPage}
+                    disabled={filteredMembers.length === 0}
+                    aria-label="Select all members on this page"
+                    className="h-4 w-4 rounded accent-neutral-900"
+                  />
+                </th>
+              )}
+              <th className="px-4 py-3.5 whitespace-nowrap">M-ID / REF</th>
               <th className="px-4 py-3.5">Member</th>
               <th className="px-4 py-3.5">Status</th>
               <th className="px-4 py-3.5">C/Member</th>
@@ -1133,14 +1516,29 @@ export function MembersClient({
             {filteredMembers.map((m) => {
               const ledger = ledgerByMemberId.get(m.id)!
               const hasUnpaid = ledger.unpaidYears.length > 0
+              const isSelected = selectedIds.has(m.id)
               return (
-                <tr key={m.id} className="align-middle hover:bg-neutral-50/70">
+                <tr
+                  key={m.id}
+                  className={`align-middle hover:bg-neutral-50/70 ${isSelected ? 'bg-neutral-50' : ''}`}
+                >
+                  {canManage && (
+                    <td className="px-4 py-3  pr-0">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSelectMember(m.id)}
+                        aria-label={`Select ${m.fullName}`}
+                        className="h-4 w-4 rounded accent-neutral-900"
+                      />
+                    </td>
+                  )}
                   <td className="px-4 py-3 tabular-nums">
                     <div className="font-bold text-neutral-950">
-                      {m.refNo ? `#${m.refNo}` : '—'}
+                      {m.memberCode || ''}
                     </div>
                     <div className="text-xs font-medium text-neutral-500">
-                      {m.memberCode || ''}
+                      {m.refNo ? `#${m.refNo}` : '—'}
                     </div>
                   </td>
                   <td className="px-4 py-3">
@@ -1224,7 +1622,7 @@ export function MembersClient({
             })}
             {filteredMembers.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-sm text-neutral-600">
+                <td colSpan={canManage ? 7 : 6} className="px-4 py-10 text-center text-sm text-neutral-600">
                   No matching members found.
                 </td>
               </tr>
@@ -1922,54 +2320,7 @@ export function MembersClient({
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div>
-                <FieldLabel htmlFor="m-subs">Annual Subs (₹)</FieldLabel>
-                <TextInput
-                  id="m-subs"
-                  type="number"
-                  min={0}
-                  disabled={!canManage || formArchived}
-                  value={formSubsAmt}
-                  onChange={(e) => setFormSubsAmt(e.target.value)}
-                />
-              </div>
-              <div>
-                <FieldLabel htmlFor="m-handler">C/Member (Handler)</FieldLabel>
-                <SelectInput
-                  id="m-handler"
-                  disabled={!canManage || formArchived}
-                  value={formHandlerId}
-                  onChange={(e) => setFormHandlerId(e.target.value)}
-                >
-                  <option value="">Unassigned</option>
-                  {handlers.map((h) => (
-                    <option key={h.id} value={String(h.id)}>
-                      {h.name}
-                    </option>
-                  ))}
-                </SelectInput>
-              </div>
-              <div>
-                <FieldLabel htmlFor="m-joined">Member Since</FieldLabel>
-                <SelectInput
-                  id="m-joined"
-                  disabled={!canManage || formArchived}
-                  value={formJoinedFy}
-                  onChange={(e) => setFormJoinedFy(e.target.value)}
-                >
-                  <option value="">Auto (Earliest Receipt)</option>
-                  {selectableFys.map((fy) => (
-                    <option key={fy.code} value={fy.code}>
-                      {formatFinancialYearShort(fy.code)} (Apr {fy.startYear})
-                    </option>
-                  ))}
-                </SelectInput>
-              </div>
-            </div>
 
-
-            <div className='w-full h-[1px] bg-neutral-200 my-8' />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <FieldLabel htmlFor="m-phone">Phone</FieldLabel>
@@ -2005,7 +2356,7 @@ export function MembersClient({
             </div>
 
             <div>
-              <FieldLabel htmlFor="m-addr">Address</FieldLabel>
+              <FieldLabel htmlFor="m-addr">Address (Optional)</FieldLabel>
               <TextArea
                 id="m-addr"
                 rows={2}
@@ -2016,10 +2367,67 @@ export function MembersClient({
               />
             </div>
 
+
+            <div className='w-full h-[1px] bg-neutral-200 my-8' />
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <FieldLabel htmlFor="m-subs">Annual Subs (₹)</FieldLabel>
+                <TextInput
+                  id="m-subs"
+                  type="number"
+                  min={0}
+                  disabled={!canManage || formArchived}
+                  value={formSubsAmt}
+                  onChange={(e) => setFormSubsAmt(e.target.value)}
+                />
+              </div>
+              <div>
+                <FieldLabel htmlFor="m-handler">C/Member (Handler)</FieldLabel>
+                <SelectInput
+                  id="m-handler"
+                  disabled={!canManage || formArchived}
+                  value={formHandlerId}
+                  onChange={(e) => setFormHandlerId(e.target.value)}
+                >
+                  <option value="">Unassigned</option>
+                  {modalMember &&
+                    modalMember !== 'new' &&
+                    modalMember.handlerId &&
+                    !activeHandlers.some((h) => h.id === modalMember.handlerId) && (
+                      <option value={String(modalMember.handlerId)} disabled>
+                        {modalMember.handlerName || `User #${modalMember.handlerId}`} (Former — select new handler)
+                      </option>
+                    )}
+                  {activeHandlers.map((h) => (
+                    <option key={h.id} value={String(h.id)}>
+                      {h.name}
+                    </option>
+                  ))}
+                </SelectInput>
+              </div>
+              <div>
+                <FieldLabel htmlFor="m-joined">Member Since</FieldLabel>
+                <SelectInput
+                  id="m-joined"
+                  disabled={!canManage || formArchived}
+                  value={formJoinedFy}
+                  onChange={(e) => setFormJoinedFy(e.target.value)}
+                >
+                  <option value="">Auto (Earliest Receipt)</option>
+                  {selectableFys.map((fy) => (
+                    <option key={fy.code} value={fy.code}>
+                      {formatFinancialYearShort(fy.code)} (Apr {fy.startYear})
+                    </option>
+                  ))}
+                </SelectInput>
+              </div>
+            </div>
+
             <div className="flex flex-col gap-4 pt-1 mb-10">
-              <div className='grid grid-cols-2 md:grid-cols-3 gap-2'>
+              <div className='grid grid-cols-2 gap-2'>
                 <label
-                  className={`inline-flex border border-blue-500 p-3 rounded-xl items-center gap-2 text-sm font-bold text-neutral-800 ${!canManage || formArchived ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
+                  className={`col-span-2 inline-flex border border-blue-500 p-3 rounded-xl items-center gap-2 text-sm font-bold text-neutral-800 ${!canManage || formArchived ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
                     } ${formYouth ? 'bg-blue-50' : ''}`}
                 >
                   <input
@@ -2039,7 +2447,11 @@ export function MembersClient({
                     type="checkbox"
                     disabled={!canManage || formArchived}
                     checked={formSpouseOfMember}
-                    onChange={(e) => setFormSpouseOfMember(e.target.checked)}
+                    onChange={(e) => {
+                      const checked = e.target.checked
+                      setFormSpouseOfMember(checked)
+                      if (checked) setFormChildOfMember(false)
+                    }}
                     className="h-5 w-5 rounded accent-neutral-900"
                   />
                   <span className='flex-1'>Spouse of a Member</span>
@@ -2052,7 +2464,11 @@ export function MembersClient({
                     type="checkbox"
                     disabled={!canManage || formArchived}
                     checked={formChildOfMember}
-                    onChange={(e) => setFormChildOfMember(e.target.checked)}
+                    onChange={(e) => {
+                      const checked = e.target.checked
+                      setFormChildOfMember(checked)
+                      if (checked) setFormSpouseOfMember(false)
+                    }}
                     className="h-5 w-5 rounded accent-neutral-900"
                   />
                   <span className='flex-1'>Child of a Member</span>
@@ -2098,6 +2514,232 @@ export function MembersClient({
                 </Button>
               </div>
             )}
+          </form>
+        </ModalShell>
+      )}
+
+      {/* BATCH REASSIGN HANDLER MODAL */}
+      {reassignModalOpen && canManage && (
+        <ModalShell
+          title="Reassign C/Member Handler"
+          subtitle="Transfer a batch of members to another active Member Manager."
+          onClose={() => setReassignModalOpen(false)}
+          disableClose={reassigning}
+          maxWidthClass="max-w-lg"
+        >
+          <form onSubmit={handleReassignSubmit} className="space-y-4">
+            {selectedIds.size > 0 && (
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-neutral-100 p-1">
+                <button
+                  type="button"
+                  disabled={reassigning}
+                  onClick={() => {
+                    setReassignMode('selected')
+                    setReassignError(null)
+                  }}
+                  className={`min-h-9 rounded-lg px-3 text-xs font-bold transition ${reassignMode === 'selected'
+                    ? 'bg-white text-neutral-950 shadow-sm'
+                    : 'text-neutral-600 hover:text-neutral-950'
+                    }`}
+                >
+                  Selected ({selectedIds.size})
+                </button>
+                <button
+                  type="button"
+                  disabled={reassigning}
+                  onClick={() => {
+                    setReassignMode('from_handler')
+                    setReassignError(null)
+                  }}
+                  className={`min-h-9 rounded-lg px-3 text-xs font-bold transition ${reassignMode === 'from_handler'
+                    ? 'bg-white text-neutral-950 shadow-sm'
+                    : 'text-neutral-600 hover:text-neutral-950'
+                    }`}
+                >
+                  Transfer from Handler
+                </button>
+              </div>
+            )}
+
+            {reassignError && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-sm font-semibold text-rose-900">
+                {reassignError}
+              </div>
+            )}
+
+            {reassignMode === 'selected' ? (
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3.5 text-sm">
+                <div className="font-extrabold text-neutral-950">
+                  {selectedIds.size} {selectedIds.size === 1 ? 'member' : 'members'} selected
+                </div>
+                <div className="mt-1 text-xs text-neutral-600">
+                  {(() => {
+                    const previewNames = members
+                      .filter((m) => selectedIds.has(m.id))
+                      .slice(0, 4)
+                      .map((m) => m.fullName)
+                    if (previewNames.length === 0) {
+                      return 'Selected across filtered pages.'
+                    }
+                    const extra = selectedIds.size - previewNames.length
+                    return `${previewNames.join(', ')}${extra > 0 ? ` + ${extra} more` : ''}`
+                  })()}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <FieldLabel htmlFor="reassign-from">From C/Member (Source)</FieldLabel>
+                  <SelectInput
+                    id="reassign-from"
+                    disabled={reassigning}
+                    value={reassignFromHandler}
+                    onChange={(e) => {
+                      const nextFrom = e.target.value
+                      setReassignFromHandler(nextFrom)
+                      if (reassignToHandler === nextFrom) {
+                        setReassignToHandler('')
+                      }
+                      setReassignError(null)
+                    }}
+                  >
+                    <option value="">Select source handler…</option>
+                    {sourceHandlerOptions.map((h) => (
+                      <option key={h.id} value={String(h.id)}>
+                        {h.name}
+                        {!h.isActiveHandler ? ' — Former Handler' : ''} ({h.assignedCount})
+                      </option>
+                    ))}
+                    {unassignedCounts.total > 0 && (
+                      <option value="unassigned">
+                        Unassigned ({unassignedCounts.total})
+                      </option>
+                    )}
+                  </SelectInput>
+                </div>
+
+                {reassignFromHandler && (() => {
+                  const sourceCounts =
+                    reassignFromHandler === 'unassigned'
+                      ? unassignedCounts
+                      : (() => {
+                        const h = handlerById.get(Number(reassignFromHandler))
+                        return h
+                          ? {
+                            total: h.assignedCount,
+                            active: h.activeAssignedCount,
+                            archived: h.archivedAssignedCount,
+                          }
+                          : { total: 0, active: 0, archived: 0 }
+                      })()
+
+                  return (
+                    <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-sm">
+                      <input
+                        type="checkbox"
+                        disabled={reassigning}
+                        checked={reassignIncludeArchived}
+                        onChange={(e) => setReassignIncludeArchived(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded accent-neutral-900"
+                      />
+                      <div>
+                        <div className="font-bold text-neutral-900">
+                          Include archived members
+                        </div>
+                        <div className="text-xs text-neutral-600 tabular-nums">
+                          {reassignIncludeArchived
+                            ? `Will transfer all ${sourceCounts.total} members${sourceCounts.archived > 0 ? ` (${sourceCounts.active} active, ${sourceCounts.archived} archived)` : ''}.`
+                            : `Will transfer ${sourceCounts.active} active members (skipping ${sourceCounts.archived} archived).`}
+                        </div>
+                      </div>
+                    </label>
+                  )
+                })()}
+              </div>
+            )}
+
+            <div>
+              <FieldLabel htmlFor="reassign-to">To C/Member (Target)</FieldLabel>
+              <SelectInput
+                id="reassign-to"
+                disabled={reassigning}
+                value={reassignToHandler}
+                onChange={(e) => {
+                  setReassignToHandler(e.target.value)
+                  setReassignError(null)
+                }}
+              >
+                <option value="">Select target handler…</option>
+                {activeHandlers
+                  .filter(
+                    (h) =>
+                      reassignMode !== 'from_handler' ||
+                      String(h.id) !== reassignFromHandler,
+                  )
+                  .map((h) => (
+                    <option key={h.id} value={String(h.id)}>
+                      {h.name} ({h.assignedCount} assigned)
+                    </option>
+                  ))}
+                {(reassignMode !== 'from_handler' ||
+                  reassignFromHandler !== 'unassigned') && (
+                    <option value="unassigned">Unassigned (Clear Handler)</option>
+                  )}
+              </SelectInput>
+            </div>
+
+            {(() => {
+              if (!reassignToHandler) return null
+              const transferCount =
+                reassignMode === 'selected'
+                  ? selectedIds.size
+                  : reassignFromHandler === 'unassigned'
+                    ? reassignIncludeArchived
+                      ? unassignedCounts.total
+                      : unassignedCounts.active
+                    : (() => {
+                      const h = handlerById.get(Number(reassignFromHandler))
+                      if (!h) return 0
+                      return reassignIncludeArchived ? h.assignedCount : h.activeAssignedCount
+                    })()
+              if (transferCount === 0) return null
+              const targetLabel =
+                reassignToHandler === 'unassigned'
+                  ? 'Unassigned'
+                  : handlerById.get(Number(reassignToHandler))?.name || 'selected handler'
+
+              return (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-950">
+                  Ready to transfer {transferCount}{' '}
+                  {transferCount === 1 ? 'member' : 'members'} to {targetLabel}.
+                </div>
+              )
+            })()}
+
+            <div className="flex gap-2.5 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={reassigning}
+                onClick={() => setReassignModalOpen(false)}
+                className="flex-1"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={reassigning}
+                disabled={
+                  !reassignToHandler ||
+                  (reassignMode === 'from_handler' && !reassignFromHandler) ||
+                  (reassignMode === 'selected' && selectedIds.size === 0)
+                }
+                className="flex-[1.5]"
+              >
+                Confirm Reassign
+              </Button>
+            </div>
           </form>
         </ModalShell>
       )}
