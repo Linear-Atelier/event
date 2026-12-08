@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
+  Baby,
   Check,
   Clock,
   Copy,
@@ -14,6 +15,7 @@ import {
   Search,
   Ticket,
   UserCheck,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react'
@@ -24,7 +26,13 @@ import {
 } from '@/lib/contact-validation'
 import type { EventCapacityState } from '@/lib/event-capacity'
 import { formatBookingClosesLabel, isBookingOpenForEvent } from '@/lib/event-date'
+import { getMemberAge } from '@/lib/member-subscriptions'
 import { EventSelectorBar } from '@/components/EventSelectorBar'
+import {
+  QuickAddChildMemberModal,
+  type ChildParentOption,
+  type CreatedChildMemberResult,
+} from '@/components/QuickAddChildMemberModal'
 import { ResendPassModal, type ResendChannel } from '@/components/ResendPassModal'
 import { TicketPassModal } from '@/components/TicketPassModal'
 import {
@@ -54,8 +62,16 @@ interface MemberResult {
   memberCode?: string | null
   refNo?: string | null
   fullName: string
+  surname?: string | null
   phone?: string | null
   email?: string | null
+  dob?: string | null
+  isChildMember?: boolean
+  isArchived?: boolean
+  parentOneId?: number | null
+  parentOneName?: string | null
+  parentTwoId?: number | null
+  parentTwoName?: string | null
   subsStatus: 'active' | 'arrears' | 'inactive'
   subsPaidUntil?: string | null
 }
@@ -93,6 +109,8 @@ interface PaxDetailEntry {
   memberId: number | null
   memberCode?: string | null
   subsStatus?: 'active' | 'arrears' | 'inactive' | null
+  isChildMember?: boolean
+  parentNames?: string | null
   touched?: boolean
 }
 
@@ -167,6 +185,14 @@ export function BookingDeskClient({
 
   // Table selections
   const [selectedTables, setSelectedTables] = useState<string[]>([])
+
+  // Quick Add Child Member Modal
+  const [quickAddChildCtx, setQuickAddChildCtx] = useState<{
+    paxKey: string | null
+    requiresMember: boolean
+    initialName: string
+    initialParentOne: ChildParentOption | null
+  } | null>(null)
 
   // Submission & modals
   const [submitting, setSubmitting] = useState(false)
@@ -485,7 +511,8 @@ export function BookingDeskClient({
       : []
 
   function selectPaxMember(key: string, m: MemberResult, requiresMember: boolean) {
-    if (requiresMember && m.subsStatus !== 'active') return
+    if (requiresMember && (m.isArchived || m.subsStatus !== 'active')) return
+    const parentNames = [m.parentOneName, m.parentTwoName].filter(Boolean).join(' & ') || null
     setPaxDetails((prev) => ({
       ...prev,
       [key]: {
@@ -493,11 +520,13 @@ export function BookingDeskClient({
         memberId: m.id,
         memberCode: m.memberCode,
         subsStatus: m.subsStatus,
+        isChildMember: Boolean(m.isChildMember),
+        parentNames,
         touched: true,
       },
     }))
 
-    if (key === firstPaxKey || (!holderTouched && !holderName.trim())) {
+    if (!m.isChildMember && (key === firstPaxKey || (!holderTouched && !holderName.trim()))) {
       if (!holderTouched) {
         setHolderName(m.fullName)
         setSelectedMember(m)
@@ -519,6 +548,82 @@ export function BookingDeskClient({
 
     setPaxMemberResults([])
     setActivePaxKey(null)
+  }
+
+  function openQuickAddChildModal(
+    paxKey: string | null,
+    requiresMember: boolean,
+    initialName = '',
+  ) {
+    let defaultParent: ChildParentOption | null = null
+    if (selectedMember && !selectedMember.isChildMember) {
+      defaultParent = {
+        id: selectedMember.id,
+        memberCode: selectedMember.memberCode,
+        fullName: selectedMember.fullName,
+        surname: selectedMember.surname,
+        phone: selectedMember.phone,
+        email: selectedMember.email,
+        subsStatus: selectedMember.subsStatus,
+      }
+    } else {
+      for (const grp of expandedTicketGroups) {
+        for (const k of grp.paxKeys) {
+          const e = getPaxEntry(k)
+          if (e.memberId && !e.isChildMember && e.subsStatus) {
+            defaultParent = {
+              id: e.memberId,
+              memberCode: e.memberCode,
+              fullName: e.name,
+              subsStatus: e.subsStatus,
+            }
+            break
+          }
+        }
+        if (defaultParent) break
+      }
+    }
+    setActivePaxKey(null)
+    setQuickAddChildCtx({
+      paxKey,
+      requiresMember,
+      initialName,
+      initialParentOne: defaultParent,
+    })
+  }
+
+  function handleQuickChildCreated(child: CreatedChildMemberResult) {
+    const ctx = quickAddChildCtx
+    setQuickAddChildCtx(null)
+    if (!ctx?.paxKey) return
+
+    const canSelectOnSlot = !ctx.requiresMember || child.subsStatus === 'active'
+    if (canSelectOnSlot) {
+      selectPaxMember(
+        ctx.paxKey,
+        {
+          id: child.id,
+          memberCode: child.memberCode,
+          refNo: child.refNo,
+          fullName: child.fullName,
+          surname: child.surname,
+          phone: child.phone,
+          email: child.email,
+          dob: child.dob,
+          isChildMember: true,
+          parentOneId: child.parentOneId,
+          parentOneName: child.parentOneName,
+          parentTwoId: child.parentTwoId,
+          parentTwoName: child.parentTwoName,
+          subsStatus: child.subsStatus,
+        },
+        ctx.requiresMember,
+      )
+    } else {
+      setError(
+        `Added Child Member "${child.fullName}" (${child.memberCode || 'CHD'}), but neither linked parent is active yet for Member-Only tickets.`,
+      )
+    }
   }
 
   function updatePaxName(key: string, value: string) {
@@ -941,7 +1046,9 @@ export function BookingDeskClient({
                 <Ticket className="h-5 w-5 text-neutral-700" />
                 1. Select Tickets
               </h2>
-              {defaultPhaseName && <StatusBadge tone="neutral">{defaultPhaseName}</StatusBadge>}
+              <div className="flex items-center gap-2">
+                {defaultPhaseName && <StatusBadge tone="neutral">{defaultPhaseName}</StatusBadge>}
+              </div>
             </div>
 
             {loadingMeta ? (
@@ -1106,18 +1213,28 @@ export function BookingDeskClient({
                                             {requiresMember && entry.memberId ? (
                                               <div className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2">
                                                 <div className="min-w-0">
-                                                  <div className="truncate text-base font-bold text-neutral-950">
-                                                    {entry.name}
+                                                  <div className="flex items-center gap-1.5 truncate text-base font-bold text-neutral-950">
+                                                    <span className="truncate">{entry.name}</span>
+                                                    {entry.isChildMember && (
+                                                      <StatusBadge tone="sky">CHILD</StatusBadge>
+                                                    )}
                                                   </div>
-                                                  <div className="mt-0.5 flex items-center gap-2 text-xs font-bold">
+                                                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-bold">
                                                     <span className="text-neutral-700">
                                                       {entry.memberCode}
                                                     </span>
                                                     <StatusBadge
                                                       tone={subsBadgeTone(entry.subsStatus)}
                                                     >
-                                                      {entry.subsStatus}
+                                                      {entry.isChildMember
+                                                        ? `${entry.subsStatus} (via parent)`
+                                                        : entry.subsStatus}
                                                     </StatusBadge>
+                                                    {entry.isChildMember && entry.parentNames && (
+                                                      <span className="font-medium text-neutral-600">
+                                                        Child of {entry.parentNames}
+                                                      </span>
+                                                    )}
                                                   </div>
                                                 </div>
                                                 <button
@@ -1198,8 +1315,9 @@ export function BookingDeskClient({
 
                                                 {isFocused &&
                                                   !entry.memberId &&
-                                                  visiblePaxMemberResults.length > 0 && (
-                                                    <div className="absolute z-30 mt-1.5 max-h-60 w-full overflow-y-auto rounded-xl border border-neutral-300 bg-white shadow-xl">
+                                                  (visiblePaxMemberResults.length > 0 ||
+                                                    (canCreate && activePaxQuery.length >= 2)) && (
+                                                    <div className="absolute z-30 mt-1.5 max-h-64 w-full overflow-y-auto rounded-xl border border-neutral-300 bg-white shadow-xl">
                                                       {visiblePaxMemberResults.map((m) => {
                                                         const bookedCode = bookedByMemberId.get(
                                                           m.id,
@@ -1212,10 +1330,14 @@ export function BookingDeskClient({
                                                                 getPaxEntry(k).memberId === m.id,
                                                             ),
                                                           )
+                                                        const archivedBlocked =
+                                                          requiresMember && Boolean(m.isArchived)
                                                         const subsBlocked =
                                                           requiresMember &&
+                                                          !m.isArchived &&
                                                           m.subsStatus !== 'active'
                                                         const canSelect =
+                                                          !archivedBlocked &&
                                                           !subsBlocked &&
                                                           !bookedCode &&
                                                           !usedElsewhereInForm
@@ -1223,9 +1345,22 @@ export function BookingDeskClient({
                                                           ? `Booked on ${bookedCode}`
                                                           : usedElsewhereInForm
                                                             ? 'Already selected'
-                                                            : subsBlocked
-                                                              ? 'Active subs required'
-                                                              : null
+                                                            : archivedBlocked
+                                                              ? 'Member archived'
+                                                              : subsBlocked
+                                                                ? m.isChildMember
+                                                                  ? 'Parent active subs required'
+                                                                  : 'Active subs required'
+                                                                : null
+                                                        const childAge = m.isChildMember
+                                                          ? getMemberAge(m.dob)
+                                                          : null
+                                                        const parentNames = [
+                                                          m.parentOneName,
+                                                          m.parentTwoName,
+                                                        ]
+                                                          .filter(Boolean)
+                                                          .join(' & ')
 
                                                         return (
                                                           <button
@@ -1247,11 +1382,21 @@ export function BookingDeskClient({
                                                               }`}
                                                           >
                                                             <div className="min-w-0">
-                                                              <div className="text-sm font-bold text-neutral-950">
-                                                                {m.fullName}
+                                                              <div className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-neutral-950">
+                                                                <span>{m.fullName}</span>
+                                                                {m.isChildMember && (
+                                                                  <StatusBadge tone="sky">
+                                                                    CHILD
+                                                                    {childAge !== null
+                                                                      ? ` · ${childAge}y`
+                                                                      : ''}
+                                                                  </StatusBadge>
+                                                                )}
                                                               </div>
                                                               <div className="text-xs font-medium text-neutral-600">
-                                                                {m.phone || 'No phone on file'}
+                                                                {m.isChildMember && parentNames
+                                                                  ? `Child of ${parentNames}`
+                                                                  : m.phone || 'No phone on file'}
                                                                 {blockedReason && (
                                                                   <span className="ml-1.5 font-bold text-rose-700">
                                                                     · {blockedReason}
@@ -1267,6 +1412,28 @@ export function BookingDeskClient({
                                                           </button>
                                                         )
                                                       })}
+                                                      {canCreate && (
+                                                        <button
+                                                          type="button"
+                                                          onMouseDown={(e) => {
+                                                            e.preventDefault()
+                                                            openQuickAddChildModal(
+                                                              paxKey,
+                                                              requiresMember,
+                                                              entry.name,
+                                                            )
+                                                          }}
+                                                          className="flex min-h-12 w-full items-center gap-2 border-t border-sky-200 bg-sky-50 px-3.5 py-2.5 text-left text-xs font-extrabold text-sky-900 hover:bg-sky-100"
+                                                        >
+                                                          <UserPlus className="h-4 w-4 shrink-0" />
+                                                          <span>
+                                                            + Add Child Member
+                                                            {entry.name.trim()
+                                                              ? ` "${entry.name.trim()}"`
+                                                              : ''}
+                                                          </span>
+                                                        </button>
+                                                      )}
                                                     </div>
                                                   )}
                                               </>
@@ -1653,6 +1820,16 @@ export function BookingDeskClient({
             </div>
           </div>
         </form>
+      )}
+
+      {/* QUICK ADD CHILD MEMBER MODAL */}
+      {quickAddChildCtx && (
+        <QuickAddChildMemberModal
+          initialName={quickAddChildCtx.initialName}
+          initialParentOne={quickAddChildCtx.initialParentOne}
+          onClose={() => setQuickAddChildCtx(null)}
+          onCreated={handleQuickChildCreated}
+        />
       )}
 
       {/* PENDING RAZORPAY PAYMENT MODAL */}

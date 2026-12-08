@@ -1,5 +1,5 @@
 import type { Payload } from 'payload'
-import type { Event, TicketType, User } from '@/payload-types'
+import type { Event, Member, TicketType, User } from '@/payload-types'
 import { isSuperAdminUser } from '@/access/roles'
 import { validateBookingEmail, validateBookingPhone } from './contact-validation'
 import { signQRPayload } from './crypto'
@@ -219,7 +219,7 @@ export async function createFullBooking(input: CreateBookingInput) {
       overrideAccess: true,
       where: { id: { in: ids } },
       limit: ids.length,
-      depth: 0,
+      depth: 1,
     })
     const membersById = new Map(foundMembers.docs.map((m) => [Number(m.id), m]))
     for (const id of ids) {
@@ -227,7 +227,22 @@ export async function createFullBooking(input: CreateBookingInput) {
       if (!memberDoc) {
         throw new Error('Selected member record for a Member-Only ticket was not found.')
       }
-      if (memberDoc.subsStatus !== 'active') {
+      if (memberDoc.isArchived) {
+        throw new Error(
+          `Member "${memberDoc.fullName}" (${memberDoc.memberCode}) is archived and cannot be booked on a Member-Only ticket.`,
+        )
+      }
+      if (memberDoc.isChildMember) {
+        const parents = [memberDoc.parentOne, memberDoc.parentTwo].filter(
+          (p): p is Member => typeof p === 'object' && p !== null,
+        )
+        const hasActiveParent = parents.some((p) => !p.isArchived && p.subsStatus === 'active')
+        if (!hasActiveParent) {
+          throw new Error(
+            `Child Member "${memberDoc.fullName}" (${memberDoc.memberCode}) requires at least one linked parent with an active subscription for a Member-Only ticket.`,
+          )
+        }
+      } else if (memberDoc.subsStatus !== 'active') {
         throw new Error(
           `Member "${memberDoc.fullName}" (${memberDoc.memberCode}) cannot be added to a Member-Only ticket because their subscription status is "${memberDoc.subsStatus}".`,
         )

@@ -56,8 +56,23 @@ export function buildMemberSubscriptionLedger(params: {
   subscriptions: LedgerSubInput[]
   currentFyCode: string
   isArchived?: boolean
+  isChildMember?: boolean
 }): MemberLedgerSummary {
-  const { joinedFy, subscriptionAmount, subscriptions, currentFyCode, isArchived } = params
+  const { joinedFy, subscriptionAmount, subscriptions, currentFyCode, isArchived, isChildMember } =
+    params
+  if (isChildMember) {
+    return {
+      effectiveStartFy: currentFyCode,
+      timeline: [],
+      paidCount: 0,
+      waivedCount: 0,
+      unpaidCurrentFy: false,
+      gapYears: [],
+      unpaidYears: [],
+      totalArrearsAmount: 0,
+      isAutoInactive: false,
+    }
+  }
   const currentInfo = parseFinancialYearCode(currentFyCode)
   const nextFyCode = getAdjacentFinancialYear(currentFyCode, 1).code
 

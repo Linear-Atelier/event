@@ -63,6 +63,10 @@ export function canManageMembers(user: unknown): boolean {
   return hasAnyRole(user, ['super_admin', 'member_manager'])
 }
 
+export function canCreateChildMember(user: unknown): boolean {
+  return hasAnyRole(user, ['super_admin', 'member_manager', 'booking_officer'])
+}
+
 export function canViewMembers(user: unknown): boolean {
   return hasAnyRole(user, ['super_admin', 'member_manager', 'committee_member', 'treasurer'])
 }
@@ -105,6 +109,14 @@ export const isTreasurerOrAdmin: Access = ({ req }) =>
 
 export const isMemberManagerOrAdmin: Access = ({ req }) =>
   hasAnyRole(req.user, ['member_manager', 'super_admin'])
+
+export const canCreateMemberRecord: Access = ({ req, data }) => {
+  if (hasAnyRole(req.user, ['member_manager', 'super_admin'])) return true
+  if (hasAnyRole(req.user, ['booking_officer']) && Boolean(data?.isChildMember)) {
+    return true
+  }
+  return false
+}
 
 export const isGateOrAdmin: Access = ({ req }) =>
   hasAnyRole(req.user, ['gate_staff', 'super_admin'])

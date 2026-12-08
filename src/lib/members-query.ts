@@ -2,9 +2,10 @@ import type { Payload, Where } from 'payload'
 import { sql } from '@payloadcms/db-postgres/drizzle'
 import { hasAnyRole } from '@/access/roles'
 import { compareFinancialYearCodesDesc } from '@/lib/financial-year'
+import { getMemberAge, isChildUpgradeEligible } from '@/lib/member-subscriptions'
 import { buildMemberSubscriptionLedger } from '@/lib/subscription-ledger'
 import type { MemberRow, MemberSubRow } from '@/components/MembersClient'
-import type { User } from '@/payload-types'
+import type { Member, User } from '@/payload-types'
 
 export interface HandlerOption {
   id: number
@@ -30,6 +31,7 @@ export type MemberStatusFilter =
   | 'inactive'
   | 'archived'
   | 'youth'
+  | 'child'
 
 export interface MembersPageStats {
   total: number
@@ -40,6 +42,8 @@ export interface MembersPageStats {
   inactive: number
   archived: number
   youth: number
+  children: number
+  upgradeEligible: number
   activePct: number
   currentFyCollected: number
   currentFyExpected: number
@@ -210,9 +214,24 @@ export async function fetchMembersPage(params: {
     }
   }
 
+  const now = new Date()
   const allRows: MemberRow[] = membersRes.docs.map((m) => {
     const handlerObj =
       typeof m.handler === 'object' && m.handler !== null ? (m.handler as User) : null
+    const parentOneObj =
+      typeof m.parentOne === 'object' && m.parentOne !== null ? (m.parentOne as Member) : null
+    const parentTwoObj =
+      typeof m.parentTwo === 'object' && m.parentTwo !== null ? (m.parentTwo as Member) : null
+    const dob = m.dob ? String(m.dob).slice(0, 10) : null
+    const isChildMember = Boolean(m.isChildMember)
+    const age = getMemberAge(dob, now)
+    const upgradeEligible = isChildMember && !m.isArchived && isChildUpgradeEligible(dob, now)
+    const parentOneHandlerId = parentOneObj?.handler
+      ? typeof parentOneObj.handler === 'object'
+        ? Number(parentOneObj.handler.id)
+        : Number(parentOneObj.handler)
+      : null
+
     return {
       id: Number(m.id),
       memberCode: m.memberCode || null,
@@ -222,16 +241,24 @@ export async function fetchMembersPage(params: {
       surname: m.surname || null,
       nickname: m.nickname || null,
       fullName: m.fullName,
-      subscriptionAmount: Number(m.subscriptionAmount) || 0,
+      subscriptionAmount: isChildMember ? 0 : Number(m.subscriptionAmount) || 0,
       handlerId: handlerObj ? Number(handlerObj.id) : m.handler ? Number(m.handler) : null,
       handlerName: handlerObj?.name || null,
       phone: m.phone || null,
       email: m.email || null,
-      dob: m.dob ? String(m.dob).slice(0, 10) : null,
+      dob,
       address: m.address || null,
       youth: Boolean(m.youth),
       spouseOfMember: Boolean(m.spouseOfMember),
       childOfMember: Boolean(m.childOfMember),
+      isChildMember,
+      age,
+      upgradeEligible,
+      parentOneId: parentOneObj ? Number(parentOneObj.id) : m.parentOne ? Number(m.parentOne) : null,
+      parentOneName: parentOneObj?.fullName || null,
+      parentOneHandlerId,
+      parentTwoId: parentTwoObj ? Number(parentTwoObj.id) : m.parentTwo ? Number(m.parentTwo) : null,
+      parentTwoName: parentTwoObj?.fullName || null,
       isArchived: Boolean(m.isArchived),
       joinedFy: m.joinedFy || null,
       subsStatus: m.subsStatus,
@@ -250,6 +277,8 @@ export async function fetchMembersPage(params: {
   let inactive = 0
   let archived = 0
   let youth = 0
+  let children = 0
+  let upgradeEligible = 0
   let currentFyCollected = 0
   let currentFyExpected = 0
   let totalArrears = 0
@@ -270,36 +299,54 @@ export async function fetchMembersPage(params: {
       subscriptions: m.subscriptions,
       currentFyCode,
       isArchived: m.isArchived,
+      isChildMember: m.isChildMember,
     })
 
-    const isAutoInactive = !m.isArchived && (m.subsStatus === 'inactive' || ledger.isAutoInactive)
+    const isAutoInactive =
+      !m.isChildMember &&
+      !m.isArchived &&
+      (m.subsStatus === 'inactive' || ledger.isAutoInactive)
     if (m.youth) youth += 1
+    if (m.isChildMember) {
+      children += 1
+      if (m.upgradeEligible) upgradeEligible += 1
+    }
     if (m.phone?.trim()) withPhone += 1
     if (m.dob?.trim()) withDob += 1
     if (m.email?.trim()) withEmail += 1
     if (m.address?.trim()) withAddress += 1
     if (m.isArchived) archived += 1
-    else if (m.subsStatus === 'active') active += 1
-    else if (isAutoInactive) inactive += 1
-
-    if (ledger.unpaidYears.length > 0) due += 1
-    if (ledger.unpaidCurrentFy) dueCurrent += 1
-    if (ledger.gapYears.length > 0) hasGaps += 1
-    totalArrears += ledger.totalArrearsAmount
-
-    if (!m.isArchived) {
-      currentFyExpected += m.subscriptionAmount
-    }
-    const curSub = m.subscriptions.find((s) => s.financialYear === currentFyCode)
-    if (curSub && curSub.paymentMode !== 'WAIVED') {
-      currentFyCollected += curSub.amountPaid
+    else if (!m.isChildMember) {
+      if (m.subsStatus === 'active') active += 1
+      else if (isAutoInactive) inactive += 1
     }
 
-    if (statusFilter === 'active' && (m.isArchived || m.subsStatus !== 'active')) continue
-    if (statusFilter === 'due' && ledger.unpaidYears.length === 0) continue
+    if (!m.isChildMember) {
+      if (ledger.unpaidYears.length > 0) due += 1
+      if (ledger.unpaidCurrentFy) dueCurrent += 1
+      if (ledger.gapYears.length > 0) hasGaps += 1
+      totalArrears += ledger.totalArrearsAmount
+
+      if (!m.isArchived) {
+        currentFyExpected += m.subscriptionAmount
+      }
+      const curSub = m.subscriptions.find((s) => s.financialYear === currentFyCode)
+      if (curSub && curSub.paymentMode !== 'WAIVED') {
+        currentFyCollected += curSub.amountPaid
+      }
+    }
+
+    if (
+      statusFilter === 'active' &&
+      (m.isArchived || m.isChildMember || m.subsStatus !== 'active')
+    ) {
+      continue
+    }
+    if (statusFilter === 'due' && (m.isChildMember || ledger.unpaidYears.length === 0)) continue
     if (statusFilter === 'inactive' && !isAutoInactive) continue
     if (statusFilter === 'archived' && !m.isArchived) continue
     if (statusFilter === 'youth' && !m.youth) continue
+    if (statusFilter === 'child' && !m.isChildMember) continue
 
     if (q) {
       const hitsSearch =
@@ -308,18 +355,21 @@ export async function fetchMembersPage(params: {
         (m.refNo?.toLowerCase().includes(q) ?? false) ||
         (m.memberCode?.toLowerCase().includes(q) ?? false) ||
         (m.phone?.toLowerCase().includes(q) ?? false) ||
+        (m.parentOneName?.toLowerCase().includes(q) ?? false) ||
+        (m.parentTwoName?.toLowerCase().includes(q) ?? false) ||
         m.subscriptions.some((s) => s.receiptNo?.toLowerCase().includes(q))
       if (!hitsSearch) continue
     }
 
     matched.push(m)
     matchingMemberIds.push(m.id)
-    if (ledger.unpaidYears.length > 0 && m.email) {
+    if (!m.isChildMember && ledger.unpaidYears.length > 0 && m.email) {
       matchingEmailDueIds.push(m.id)
     }
   }
 
-  const activeEligible = allRows.length - archived
+  const archivedAdults = allRows.filter((m) => m.isArchived && !m.isChildMember).length
+  const activeEligible = allRows.length - children - archivedAdults
   const activePct = activeEligible > 0 ? Math.round((active / activeEligible) * 100) : 0
 
   const safeLimit = Math.min(Math.max(1, limit), 200)
@@ -344,6 +394,8 @@ export async function fetchMembersPage(params: {
       inactive,
       archived,
       youth,
+      children,
+      upgradeEligible,
       activePct,
       currentFyCollected,
       currentFyExpected,

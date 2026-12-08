@@ -17,6 +17,7 @@ const VALID_STATUSES = new Set<MemberStatusFilter>([
   'inactive',
   'archived',
   'youth',
+  'child',
 ])
 
 export async function GET(request: Request) {

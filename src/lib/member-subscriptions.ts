@@ -5,6 +5,43 @@ export const MEMBER_TITLES = ['Mr.', 'Mrs.', 'Ms.', 'Miss'] as const
 export type MemberTitle = (typeof MEMBER_TITLES)[number]
 
 export const AUTO_INACTIVE_UNPAID_YEARS = 3
+export const CHILD_UPGRADE_MIN_AGE = 15
+
+export function getMemberAge(dob?: string | null, now = new Date()): number | null {
+  if (!dob) return null
+  const iso = String(dob).slice(0, 10)
+  const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2]) - 1
+  const day = Number(match[3])
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null
+  let age = now.getFullYear() - year
+  const monthDiff = now.getMonth() - month
+  if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < day)) {
+    age -= 1
+  }
+  return age >= 0 ? age : null
+}
+
+export function isChildUpgradeEligible(dob?: string | null, now = new Date()): boolean {
+  const age = getMemberAge(dob, now)
+  return age !== null && age >= CHILD_UPGRADE_MIN_AGE
+}
+
+export function computeChildMemberSubsStatus(params: {
+  isArchived?: boolean | null
+  parentStatuses: Array<{
+    subsStatus?: string | null
+    isArchived?: boolean | null
+  }>
+}): 'active' | 'arrears' | 'inactive' {
+  if (params.isArchived) return 'inactive'
+  const nonArchivedParents = params.parentStatuses.filter((p) => !p.isArchived)
+  if (nonArchivedParents.some((p) => p.subsStatus === 'active')) return 'active'
+  if (nonArchivedParents.some((p) => p.subsStatus === 'arrears')) return 'arrears'
+  return 'inactive'
+}
 
 export function normalizeMemberTitle(raw?: string | null): MemberTitle | null {
   if (!raw) return null
@@ -138,6 +175,52 @@ export async function recomputeMemberSubsStatus(
     ...(req ? { req } : {}),
   })
 
+  if (member.isChildMember) {
+    const parentIds = [member.parentOne, member.parentTwo]
+      .map((p) => (typeof p === 'object' && p !== null ? Number(p.id) : p ? Number(p) : null))
+      .filter((id): id is number => Boolean(id && Number.isInteger(id)))
+
+    const parentsRes =
+      parentIds.length > 0
+        ? await payload.find({
+            collection: 'members',
+            overrideAccess: true,
+            where: { id: { in: parentIds } },
+            limit: parentIds.length,
+            depth: 0,
+            ...(req ? { req } : {}),
+          })
+        : { docs: [] }
+
+    const derivedStatus = computeChildMemberSubsStatus({
+      isArchived: Boolean(member.isArchived),
+      parentStatuses: parentsRes.docs.map((p) => ({
+        subsStatus: p.subsStatus,
+        isArchived: p.isArchived,
+      })),
+    })
+
+    if (member.subsStatus !== derivedStatus || (member.subsPaidUntil || null) !== null) {
+      await payload.update({
+        collection: 'members',
+        id: memberId,
+        overrideAccess: true,
+        data: {
+          subsStatus: derivedStatus,
+          subsPaidUntil: null,
+        },
+        context: { skipMemberSubsRecompute: true },
+        ...(req ? { req } : {}),
+      })
+    }
+
+    return {
+      subsStatus: derivedStatus,
+      subsPaidUntil: null,
+      isAutoInactive: false,
+    }
+  }
+
   const subsRes = await payload.find({
     collection: 'member-subscriptions',
     overrideAccess: true,
@@ -170,6 +253,27 @@ export async function recomputeMemberSubsStatus(
       context: { skipMemberSubsRecompute: true },
       ...(req ? { req } : {}),
     })
+  }
+
+  // Cascade status updates to any Child Members linked to this parent
+  const linkedChildren = await payload.find({
+    collection: 'members',
+    overrideAccess: true,
+    where: {
+      and: [
+        { isChildMember: { equals: true } },
+        {
+          or: [{ parentOne: { equals: memberId } }, { parentTwo: { equals: memberId } }],
+        },
+      ],
+    },
+    limit: 50,
+    depth: 0,
+    ...(req ? { req } : {}),
+  })
+
+  for (const child of linkedChildren.docs) {
+    await recomputeMemberSubsStatus(payload, Number(child.id), req)
   }
 
   return computed
@@ -227,13 +331,28 @@ export async function syncAllMemberSubsStatuses(
   let newlyInactive = 0
   let reactivated = 0
 
+  const adultStatusById = new Map<
+    number,
+    { subsStatus: 'active' | 'arrears' | 'inactive'; isArchived: boolean }
+  >()
+  const childDocs: typeof membersRes.docs = []
+
   for (const m of membersRes.docs) {
+    if (m.isChildMember) {
+      childDocs.push(m)
+      continue
+    }
     const mId = Number(m.id)
     const computed = computeMemberSubsStatus({
       isArchived: Boolean(m.isArchived),
       joinedFy: m.joinedFy || null,
       subscriptions: subsByMember.get(mId) || [],
       currentFyCode: fyCode,
+    })
+
+    adultStatusById.set(mId, {
+      subsStatus: computed.subsStatus,
+      isArchived: Boolean(m.isArchived),
     })
 
     if (
@@ -256,6 +375,36 @@ export async function syncAllMemberSubsStatuses(
       } else if (m.subsStatus === 'inactive' && computed.subsStatus !== 'inactive') {
         reactivated += 1
       }
+    }
+  }
+
+  for (const child of childDocs) {
+    const childId = Number(child.id)
+    const parentIds = [child.parentOne, child.parentTwo]
+      .map((p) => (typeof p === 'object' && p !== null ? Number(p.id) : p ? Number(p) : null))
+      .filter((id): id is number => Boolean(id && Number.isInteger(id)))
+
+    const parentStatuses = parentIds
+      .map((pid) => adultStatusById.get(pid))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s))
+
+    const derived = computeChildMemberSubsStatus({
+      isArchived: Boolean(child.isArchived),
+      parentStatuses,
+    })
+
+    if (child.subsStatus !== derived || (child.subsPaidUntil || null) !== null) {
+      await payload.update({
+        collection: 'members',
+        id: childId,
+        overrideAccess: true,
+        data: {
+          subsStatus: derived,
+          subsPaidUntil: null,
+        },
+        context: { skipMemberSubsRecompute: true },
+      })
+      updated += 1
     }
   }
 

@@ -1,5 +1,10 @@
-import type { CollectionConfig } from 'payload'
-import { isAuthenticated, isMemberManagerOrAdmin, isSuperAdmin } from '../access/roles'
+import type { CollectionConfig, Where } from 'payload'
+import {
+  canCreateMemberRecord,
+  isAuthenticated,
+  isMemberManagerOrAdmin,
+  isSuperAdmin,
+} from '../access/roles'
 import { recomputeMemberSubsStatus } from '../lib/member-subscriptions'
 
 export const Members: CollectionConfig = {
@@ -18,7 +23,7 @@ export const Members: CollectionConfig = {
   },
   access: {
     read: isAuthenticated,
-    create: isMemberManagerOrAdmin,
+    create: canCreateMemberRecord,
     update: isMemberManagerOrAdmin,
     delete: isSuperAdmin,
   },
@@ -47,6 +52,13 @@ export const Members: CollectionConfig = {
         }
         if (typeof data.nickname === 'string') {
           data.nickname = data.nickname.trim() || null
+        }
+        if (data.isChildMember) {
+          data.subscriptionAmount = 0
+          data.youth = false
+          data.spouseOfMember = false
+          data.childOfMember = false
+          data.joinedFy = null
         }
         if (data.isArchived) {
           data.subsStatus = 'inactive'
@@ -179,6 +191,37 @@ export const Members: CollectionConfig = {
       type: 'checkbox',
       label: 'Child of a Member',
       defaultValue: false,
+    },
+    {
+      name: 'isChildMember',
+      type: 'checkbox',
+      label: 'Child Member (No Subscription)',
+      defaultValue: false,
+      index: true,
+    },
+    {
+      name: 'parentOne',
+      type: 'relationship',
+      relationTo: 'members',
+      label: 'Parent Member 1',
+      index: true,
+      filterOptions: ({ id }) => {
+        const clauses: Where[] = [{ isChildMember: { not_equals: true } }]
+        if (id) clauses.push({ id: { not_equals: id } })
+        return { and: clauses }
+      },
+    },
+    {
+      name: 'parentTwo',
+      type: 'relationship',
+      relationTo: 'members',
+      label: 'Parent Member 2 (Optional)',
+      index: true,
+      filterOptions: ({ id }) => {
+        const clauses: Where[] = [{ isChildMember: { not_equals: true } }]
+        if (id) clauses.push({ id: { not_equals: id } })
+        return { and: clauses }
+      },
     },
     {
       type: 'row',

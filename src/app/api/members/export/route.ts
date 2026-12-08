@@ -5,7 +5,7 @@ import config from '@payload-config'
 import { canManageMembers } from '@/access/roles'
 import { getRequestUser } from '@/lib/auth'
 import { getAdjacentFinancialYear, getFinancialYearForDate } from '@/lib/financial-year'
-import type { User } from '@/payload-types'
+import type { Member, User } from '@/payload-types'
 
 export async function GET(request: Request) {
   try {
@@ -74,6 +74,8 @@ export async function GET(request: Request) {
       { header: 'Surname', key: 'surname', width: 18 },
       { header: 'Subs (INR)', key: 'subs', width: 12 },
       { header: 'C/Member', key: 'handler', width: 18 },
+      { header: 'Member Type', key: 'memberType', width: 14 },
+      { header: 'Parents', key: 'parents', width: 28 },
       { header: 'Status', key: 'status', width: 12 },
       { header: 'Youth', key: 'youth', width: 8 },
       { header: 'Phone', key: 'phone', width: 15 },
@@ -92,14 +94,20 @@ export async function GET(request: Request) {
           ? (m.handler as User).name
           : ''
       const mSubs = subsByMember.get(Number(m.id))
+      const parentNames = [m.parentOne, m.parentTwo]
+        .map((p) => (typeof p === 'object' && p !== null ? (p as Member).fullName : ''))
+        .filter(Boolean)
+        .join(' & ')
       const rowData: Record<string, string | number> = {
         memberCode: m.memberCode || '',
         refNo: m.refNo || '',
         title: m.title || '',
         firstName: m.firstName || m.fullName,
         surname: m.surname || '',
-        subs: Number(m.subscriptionAmount) || 0,
+        subs: m.isChildMember ? 0 : Number(m.subscriptionAmount) || 0,
         handler: handlerName,
+        memberType: m.isChildMember ? 'Child Member' : 'Member',
+        parents: parentNames,
         status: m.isArchived ? 'archived' : m.subsStatus,
         youth: m.youth ? 'Yes' : 'No',
         phone: m.phone || '',

@@ -314,6 +314,9 @@ export interface Member {
   youth?: boolean | null;
   spouseOfMember?: boolean | null;
   childOfMember?: boolean | null;
+  isChildMember?: boolean | null;
+  parentOne?: (number | null) | Member;
+  parentTwo?: (number | null) | Member;
   subscriptionAmount?: number | null;
   /**
    * Committee Member point of contact for this member.
@@ -905,6 +908,9 @@ export interface MembersSelect<T extends boolean = true> {
   youth?: T;
   spouseOfMember?: T;
   childOfMember?: T;
+  isChildMember?: T;
+  parentOne?: T;
+  parentTwo?: T;
   subscriptionAmount?: T;
   handler?: T;
   phone?: T;

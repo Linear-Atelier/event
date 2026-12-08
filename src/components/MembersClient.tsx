@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation'
 import {
   AlertTriangle,
   ArrowRightLeft,
+  ArrowUpRight,
+  Baby,
   Bell,
   Calendar,
   Check,
@@ -28,7 +30,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { MEMBER_TITLES, type MemberTitle } from '@/lib/member-subscriptions'
+import { MEMBER_TITLES, getMemberAge, type MemberTitle } from '@/lib/member-subscriptions'
 import {
   MEMBERS_PAGE_SIZE,
   type HandlerOption,
@@ -92,6 +94,14 @@ export interface MemberRow {
   youth: boolean
   spouseOfMember: boolean
   childOfMember: boolean
+  isChildMember: boolean
+  age: number | null
+  upgradeEligible: boolean
+  parentOneId: number | null
+  parentOneName: string | null
+  parentOneHandlerId: number | null
+  parentTwoId: number | null
+  parentTwoName: string | null
   isArchived: boolean
   joinedFy: string | null
   subsStatus: 'active' | 'arrears' | 'inactive'
@@ -209,9 +219,46 @@ export function MembersClient({
   const [formYouth, setFormYouth] = useState(false)
   const [formSpouseOfMember, setFormSpouseOfMember] = useState(false)
   const [formChildOfMember, setFormChildOfMember] = useState(false)
+  const [formIsChildMember, setFormIsChildMember] = useState(false)
+  const [formParentOne, setFormParentOne] = useState<{
+    id: number
+    name: string
+    surname?: string | null
+    handlerId?: number | null
+    subsStatus?: string | null
+  } | null>(null)
+  const [formParentTwo, setFormParentTwo] = useState<{
+    id: number
+    name: string
+    subsStatus?: string | null
+  } | null>(null)
+  const [parentPickerSlot, setParentPickerSlot] = useState<1 | 2 | null>(null)
+  const [parentPickerQuery, setParentPickerQuery] = useState('')
+  const [parentPickerResults, setParentPickerResults] = useState<
+    Array<{
+      id: number
+      memberCode?: string | null
+      fullName: string
+      surname?: string | null
+      phone?: string | null
+      handlerId?: number | null
+      subsStatus: string
+    }>
+  >([])
+  const [searchingParents, setSearchingParents] = useState(false)
   const [formArchived, setFormArchived] = useState(false)
   const [savingMember, setSavingMember] = useState(false)
   const [memberError, setMemberError] = useState<string | null>(null)
+
+  // 15+ Child -> Regular Member Upgrade Modal
+  const [upgradeTarget, setUpgradeTarget] = useState<MemberRow | null>(null)
+  const [upgradeSubsAmt, setUpgradeSubsAmt] = useState('240')
+  const [upgradeJoinedFy, setUpgradeJoinedFy] = useState(currentFyCode)
+  const [upgradeHandlerId, setUpgradeHandlerId] = useState('')
+  const [upgradeYouth, setUpgradeYouth] = useState(true)
+  const [upgradeRefNo, setUpgradeRefNo] = useState('')
+  const [upgrading, setUpgrading] = useState(false)
+  const [upgradeError, setUpgradeError] = useState<string | null>(null)
 
   // Batch Reassign Handler Modal
   const [reassignModalOpen, setReassignModalOpen] = useState(false)
@@ -269,6 +316,7 @@ export function MembersClient({
           subscriptions: m.subscriptions,
           currentFyCode,
           isArchived: m.isArchived,
+          isChildMember: m.isChildMember,
         }),
       )
     }
@@ -562,6 +610,9 @@ export function MembersClient({
       setFormYouth(false)
       setFormSpouseOfMember(false)
       setFormChildOfMember(false)
+      setFormIsChildMember(false)
+      setFormParentOne(null)
+      setFormParentTwo(null)
       setFormArchived(false)
     } else {
       setFormMemberCode(target.memberCode || '')
@@ -580,7 +631,105 @@ export function MembersClient({
       setFormYouth(target.youth)
       setFormSpouseOfMember(target.spouseOfMember)
       setFormChildOfMember(target.childOfMember)
+      setFormIsChildMember(target.isChildMember)
+      setFormParentOne(
+        target.parentOneId
+          ? {
+              id: target.parentOneId,
+              name: target.parentOneName || `Member #${target.parentOneId}`,
+              handlerId: target.parentOneHandlerId,
+            }
+          : null,
+      )
+      setFormParentTwo(
+        target.parentTwoId
+          ? {
+              id: target.parentTwoId,
+              name: target.parentTwoName || `Member #${target.parentTwoId}`,
+            }
+          : null,
+      )
       setFormArchived(target.isArchived)
+    }
+    setParentPickerSlot(null)
+    setParentPickerQuery('')
+    setParentPickerResults([])
+  }
+
+  useEffect(() => {
+    const q = parentPickerQuery.trim()
+    if (!parentPickerSlot || (q.length < 2 && !/^\d+$/.test(q))) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      setSearchingParents(true)
+      try {
+        const res = await fetch(
+          `/api/members/search?q=${encodeURIComponent(q)}&excludeChildren=1`,
+          { credentials: 'include' },
+        )
+        if (res.ok && !cancelled) {
+          const data = await res.json()
+          const selfId = modalMember && modalMember !== 'new' ? modalMember.id : null
+          setParentPickerResults(
+            (data.members || []).filter((m: { id: number }) => m.id !== selfId),
+          )
+        }
+      } finally {
+        if (!cancelled) setSearchingParents(false)
+      }
+    }, 200)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [parentPickerQuery, parentPickerSlot, modalMember])
+
+  function openUpgradeModal(m: MemberRow) {
+    setUpgradeTarget(m)
+    setUpgradeSubsAmt('240')
+    setUpgradeJoinedFy(currentFyCode)
+    const defaultHandler = m.parentOneHandlerId ?? m.handlerId
+    setUpgradeHandlerId(defaultHandler ? String(defaultHandler) : '')
+    setUpgradeYouth(true)
+    setUpgradeRefNo(m.refNo || '')
+    setUpgradeError(null)
+  }
+
+  async function handleUpgradeSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!canManage || !upgradeTarget || upgrading) return
+    setUpgrading(true)
+    setUpgradeError(null)
+    try {
+      const res = await fetch('/api/members/upgrade-child', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          memberId: upgradeTarget.id,
+          subscriptionAmount: Number(upgradeSubsAmt) || 0,
+          joinedFy: upgradeJoinedFy || currentFyCode,
+          handlerId: upgradeHandlerId ? Number(upgradeHandlerId) : null,
+          youth: upgradeYouth,
+          refNo: upgradeRefNo.trim() || null,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setUpgradeError(data.error || 'Failed to upgrade Child Member.')
+        return
+      }
+      if (data.handlers) setHandlerList(data.handlers)
+      if (data.unassignedCounts) setUnassignedCounts(data.unassignedCounts)
+      const upgradedName = upgradeTarget.fullName
+      setUpgradeTarget(null)
+      setModalMember(null)
+      setToast(`Upgraded ${upgradedName} to regular membership (${data.member?.memberCode || 'MEM'}).`)
+      await fetchPage({ page })
+    } catch {
+      setUpgradeError('Network error while upgrading Child Member.')
+    } finally {
+      setUpgrading(false)
     }
   }
 
@@ -603,16 +752,19 @@ export function MembersClient({
           firstName: formFirstName,
           surname: formSurname,
           nickname: formNickname || null,
-          subscriptionAmount: Number(formSubsAmt) || 0,
+          subscriptionAmount: formIsChildMember ? 0 : Number(formSubsAmt) || 0,
           handlerId: formHandlerId ? Number(formHandlerId) : null,
-          joinedFy: formJoinedFy || null,
+          joinedFy: formIsChildMember ? null : formJoinedFy || null,
           phone: formPhone || null,
           email: formEmail || null,
           dob: formDob || null,
           address: formAddress || null,
-          youth: formYouth,
-          spouseOfMember: formSpouseOfMember,
-          childOfMember: formChildOfMember,
+          youth: formIsChildMember ? false : formYouth,
+          spouseOfMember: formIsChildMember ? false : formSpouseOfMember,
+          childOfMember: formIsChildMember ? false : formChildOfMember,
+          isChildMember: formIsChildMember,
+          parentOneId: formIsChildMember ? formParentOne?.id || null : null,
+          parentTwoId: formIsChildMember ? formParentTwo?.id || null : null,
           isArchived: formArchived,
         }),
       })
@@ -628,6 +780,9 @@ export function MembersClient({
           ? Number(saved.handler.id)
           : Number(saved.handler)
         : null
+      const savedDob = saved.dob ? String(saved.dob).slice(0, 10) : null
+      const savedIsChild = Boolean(saved.isChildMember)
+      const savedAge = getMemberAge(savedDob)
       const nextRow: MemberRow = {
         id: Number(saved.id),
         memberCode: saved.memberCode || null,
@@ -637,16 +792,24 @@ export function MembersClient({
         surname: saved.surname || null,
         nickname: saved.nickname || null,
         fullName: saved.fullName,
-        subscriptionAmount: Number(saved.subscriptionAmount) || 0,
+        subscriptionAmount: savedIsChild ? 0 : Number(saved.subscriptionAmount) || 0,
         handlerId: hId,
         handlerName: hId ? handlerNameById.get(hId) || null : null,
         phone: saved.phone || null,
         email: saved.email || null,
-        dob: saved.dob ? String(saved.dob).slice(0, 10) : null,
+        dob: savedDob,
         address: saved.address || null,
         youth: Boolean(saved.youth),
         spouseOfMember: Boolean(saved.spouseOfMember),
         childOfMember: Boolean(saved.childOfMember),
+        isChildMember: savedIsChild,
+        age: savedAge,
+        upgradeEligible: savedIsChild && !saved.isArchived && savedAge !== null && savedAge >= 15,
+        parentOneId: formIsChildMember ? formParentOne?.id || null : null,
+        parentOneName: formIsChildMember ? saved.parentOneName || formParentOne?.name || null : null,
+        parentOneHandlerId: formIsChildMember ? formParentOne?.handlerId ?? null : null,
+        parentTwoId: formIsChildMember ? formParentTwo?.id || null : null,
+        parentTwoName: formIsChildMember ? saved.parentTwoName || formParentTwo?.name || null : null,
         isArchived: Boolean(saved.isArchived),
         joinedFy: saved.joinedFy || null,
         subsStatus: saved.subsStatus,
@@ -1024,7 +1187,7 @@ export function MembersClient({
           {
             label: 'Members',
             value: stats.total,
-            sub: `${stats.youth} youth · ${stats.inactive} inactive${stats.archived > 0 ? ` · ${stats.archived} archived` : ''}`,
+            sub: `${stats.youth} youth${stats.children > 0 ? ` · ${stats.children} child` : ''} · ${stats.inactive} inactive${stats.archived > 0 ? ` · ${stats.archived} archived` : ''}`,
           },
           {
             label: `Active (${formatFinancialYearShort(currentFyCode)})`,
@@ -1269,6 +1432,13 @@ export function MembersClient({
             { key: 'inactive', label: `Inactive (${stats.inactive})` },
             { key: 'archived', label: `Archived (${stats.archived})` },
             { key: 'youth', label: `Youth (${stats.youth})` },
+            {
+              key: 'child',
+              label:
+                stats.upgradeEligible > 0
+                  ? `Child (${stats.children}) · ${stats.upgradeEligible} 15+`
+                  : `Child (${stats.children})`,
+            },
           ] as const
         ).map((pill) => (
           <button
@@ -1392,28 +1562,51 @@ export function MembersClient({
                         />
                       )}
                       <div className="min-w-0">
-                        <div className="text-base font-extrabold text-neutral-950">
-                          {m.title ? `${m.title} ` : ''}
-                          {m.fullName}
-                          {m.nickname && (
-                            <span className="ml-1.5 font-semibold text-neutral-500">
-                              ({m.nickname})
-                            </span>
+                        <div className="flex flex-wrap items-center gap-1.5 text-base font-extrabold text-neutral-950">
+                          <span>
+                            {m.title ? `${m.title} ` : ''}
+                            {m.fullName}
+                            {m.nickname && (
+                              <span className="ml-1.5 font-semibold text-neutral-500">
+                                ({m.nickname})
+                              </span>
+                            )}
+                          </span>
+                          {m.isChildMember && (
+                            <StatusBadge tone="sky">
+                              CHILD{m.age !== null ? ` · ${m.age}y` : ''}
+                            </StatusBadge>
+                          )}
+                          {m.upgradeEligible && (
+                            <StatusBadge tone="amber">15+ · Upgrade</StatusBadge>
                           )}
                         </div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs font-semibold text-neutral-600 tabular-nums">
                           {m.refNo && <span>REF #{m.refNo}</span>}
-                          {m.memberCode && <span>· {m.memberCode}</span>}
-                          {m.subscriptionAmount && <span>· ₹{m.subscriptionAmount}/yr</span>}
-                          {/* {m.handlerName && <span>· C/M: {m.handlerName}</span>} */}
+                          {m.memberCode && <span>{m.refNo ? '· ' : ''}{m.memberCode}</span>}
+                          {m.isChildMember ? (
+                            <span>
+                              · Child of{' '}
+                              {[m.parentOneName, m.parentTwoName].filter(Boolean).join(' & ') ||
+                                'Parent'}
+                            </span>
+                          ) : (
+                            m.subscriptionAmount > 0 && <span>· ₹{m.subscriptionAmount}/yr</span>
+                          )}
                         </div>
                       </div>
                     </div>
-                    <div className="flex flex-col gap-0.5">
+                    <div className="flex flex-col items-end gap-0.5">
                       <StatusBadge tone={m.isArchived ? 'neutral' : statusTone(m.subsStatus)}>
-                        {m.isArchived ? 'ARCHIVED' : m.subsStatus.toUpperCase()}
+                        {m.isArchived
+                          ? 'ARCHIVED'
+                          : m.isChildMember && m.subsStatus === 'arrears'
+                            ? 'PARENT DUE'
+                            : m.subsStatus.toUpperCase()}
                       </StatusBadge>
-                      {!m.isArchived && (m.subsStatus === 'inactive' || ledger.isAutoInactive)}
+                      {m.isChildMember && !m.isArchived && (
+                        <span className="text-[10px] font-semibold text-neutral-500">via parent</span>
+                      )}
                     </div>
                   </div>
 
@@ -1444,8 +1637,15 @@ export function MembersClient({
                 </div>
 
                 <div
-                  className={`grid gap-2 border-t border-neutral-200 bg-neutral-50 p-2.5 ${canManage && hasUnpaid ? 'grid-cols-3' : 'grid-cols-2'
-                    }`}
+                  className={`grid gap-2 border-t border-neutral-200 bg-neutral-50 p-2.5 ${
+                    m.isChildMember
+                      ? canManage && m.upgradeEligible
+                        ? 'grid-cols-2'
+                        : 'grid-cols-1'
+                      : canManage && hasUnpaid
+                        ? 'grid-cols-3'
+                        : 'grid-cols-2'
+                  }`}
                 >
                   <button
                     type="button"
@@ -1455,29 +1655,45 @@ export function MembersClient({
                     <Edit3 className="h-4 w-4" />
                     {canManage ? 'Edit' : 'Details'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => openSubsModal(m)}
-                    className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2.5 text-sm font-bold ${canManage
-                      ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                      : 'bg-neutral-900 text-white hover:bg-neutral-800'
-                      }`}
-                  >
-                    <Receipt className="h-4 w-4" />
-                    Subs
-                  </button>
-                  {canManage && hasUnpaid && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRemindMemberId(m.id)
-                        setCopiedReminder(false)
-                      }}
-                      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 text-sm font-bold text-amber-950 hover:bg-amber-100"
-                    >
-                      <Bell className="h-4 w-4" />
-                      Remind
-                    </button>
+                  {m.isChildMember ? (
+                    canManage &&
+                    m.upgradeEligible && (
+                      <button
+                        type="button"
+                        onClick={() => openUpgradeModal(m)}
+                        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-2.5 text-sm font-bold text-amber-950 hover:bg-amber-100"
+                      >
+                        <ArrowUpRight className="h-4 w-4" />
+                        Upgrade
+                      </button>
+                    )
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openSubsModal(m)}
+                        className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2.5 text-sm font-bold ${canManage
+                          ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                          : 'bg-neutral-900 text-white hover:bg-neutral-800'
+                          }`}
+                      >
+                        <Receipt className="h-4 w-4" />
+                        Subs
+                      </button>
+                      {canManage && hasUnpaid && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRemindMemberId(m.id)
+                            setCopiedReminder(false)
+                          }}
+                          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 text-sm font-bold text-amber-950 hover:bg-amber-100"
+                        >
+                          <Bell className="h-4 w-4" />
+                          Remind
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -1542,28 +1758,54 @@ export function MembersClient({
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <div className="font-bold text-neutral-950">
-                      {m.title ? `${m.title} ` : ''}
-                      {m.fullName}
-                      {m.nickname && (
-                        <span className="ml-1.5 text-xs font-semibold text-neutral-500">
-                          ({m.nickname})
-                        </span>
+                    <div className="flex flex-wrap items-center gap-1.5 font-bold text-neutral-950">
+                      <span>
+                        {m.title ? `${m.title} ` : ''}
+                        {m.fullName}
+                        {m.nickname && (
+                          <span className="ml-1.5 text-xs font-semibold text-neutral-500">
+                            ({m.nickname})
+                          </span>
+                        )}
+                      </span>
+                      {m.isChildMember && (
+                        <StatusBadge tone="sky">
+                          CHILD{m.age !== null ? ` · ${m.age}y` : ''}
+                        </StatusBadge>
+                      )}
+                      {m.upgradeEligible && (
+                        <StatusBadge tone="amber">15+ · Upgrade</StatusBadge>
                       )}
                     </div>
                     <div className="text-xs text-neutral-600 tabular-nums">
-                      ₹{m.subscriptionAmount}/yr{m.phone ? ` · ${m.phone}` : ''}
+                      {m.isChildMember
+                        ? `Child of ${[m.parentOneName, m.parentTwoName].filter(Boolean).join(' & ') || 'Parent'}`
+                        : `₹${m.subscriptionAmount}/yr`}
+                      {m.phone ? ` · ${m.phone}` : ''}
                     </div>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-col items-start gap-0.5">
                       <StatusBadge tone={m.isArchived ? 'neutral' : statusTone(m.subsStatus)}>
-                        {m.isArchived ? 'ARCHIVED' : m.subsStatus.toUpperCase()}
+                        {m.isArchived
+                          ? 'ARCHIVED'
+                          : m.isChildMember && m.subsStatus === 'arrears'
+                            ? 'PARENT DUE'
+                            : m.subsStatus.toUpperCase()}
                       </StatusBadge>
-                      {!m.isArchived && (m.subsStatus === 'inactive' || ledger.isAutoInactive) && (
-                        <span className="text-[10px] font-semibold text-neutral-500">
-                          3+ yrs unpaid
-                        </span>
+                      {m.isChildMember ? (
+                        !m.isArchived && (
+                          <span className="text-[10px] font-semibold text-neutral-500">
+                            via parent
+                          </span>
+                        )
+                      ) : (
+                        !m.isArchived &&
+                        (m.subsStatus === 'inactive' || ledger.isAutoInactive) && (
+                          <span className="text-[10px] font-semibold text-neutral-500">
+                            3+ yrs unpaid
+                          </span>
+                        )
                       )}
                     </div>
                   </td>
@@ -1571,18 +1813,26 @@ export function MembersClient({
                     {m.handlerName || <span className="text-neutral-400">Unassigned</span>}
                   </td>
                   <td className="px-4 py-3">
-                    {renderUnpaidYears(m, ledger)}
-                    {hasUnpaid && (
-                      <div className="mt-1 text-xs font-semibold text-amber-800 tabular-nums">
-                        ₹{ledger.totalArrearsAmount.toLocaleString('en-IN')} due (
-                        {ledger.unpaidYears.length}{' '}
-                        {ledger.unpaidYears.length === 1 ? 'yr' : 'yrs'})
-                      </div>
+                    {m.isChildMember ? (
+                      <span className="text-xs font-medium text-neutral-400">
+                        No subs (Child)
+                      </span>
+                    ) : (
+                      <>
+                        {renderUnpaidYears(m, ledger)}
+                        {hasUnpaid && (
+                          <div className="mt-1 text-xs font-semibold text-amber-800 tabular-nums">
+                            ₹{ledger.totalArrearsAmount.toLocaleString('en-IN')} due (
+                            {ledger.unpaidYears.length}{' '}
+                            {ledger.unpaidYears.length === 1 ? 'yr' : 'yrs'})
+                          </div>
+                        )}
+                      </>
                     )}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {canManage && hasUnpaid && (
+                      {!m.isChildMember && canManage && hasUnpaid && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1596,17 +1846,31 @@ export function MembersClient({
                           Remind
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => openSubsModal(m)}
-                        className={`flex-1 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold ${canManage
-                          ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                          : 'bg-neutral-900 text-white hover:bg-neutral-800'
-                          }`}
-                      >
-                        <Receipt className="h-3.5 w-3.5" />
-                        Subs
-                      </button>
+                      {m.isChildMember ? (
+                        canManage &&
+                        m.upgradeEligible && (
+                          <button
+                            type="button"
+                            onClick={() => openUpgradeModal(m)}
+                            className="w-full inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border border-amber-400 bg-amber-50 px-2.5 text-xs font-bold text-amber-950 hover:bg-amber-100"
+                          >
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                            Upgrade
+                          </button>
+                        )
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openSubsModal(m)}
+                          className={`flex-1 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold ${canManage
+                            ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                            : 'bg-neutral-900 text-white hover:bg-neutral-800'
+                            }`}
+                        >
+                          <Receipt className="h-3.5 w-3.5" />
+                          Subs
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => openMemberModal(m)}
@@ -2248,6 +2512,191 @@ export function MembersClient({
               </div>
             )}
 
+            {modalMember === 'new' && (
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-neutral-100 p-1">
+                <button
+                  type="button"
+                  disabled={savingMember}
+                  onClick={() => {
+                    setFormIsChildMember(false)
+                    setMemberError(null)
+                  }}
+                  className={`min-h-9 rounded-lg px-3 text-xs font-bold transition ${
+                    !formIsChildMember
+                      ? 'bg-white text-neutral-950 shadow-sm'
+                      : 'text-neutral-600 hover:text-neutral-950'
+                  }`}
+                >
+                  Regular Member
+                </button>
+                <button
+                  type="button"
+                  disabled={savingMember}
+                  onClick={() => {
+                    setFormIsChildMember(true)
+                    setFormSubsAmt('0')
+                    setFormYouth(false)
+                    setFormSpouseOfMember(false)
+                    setFormChildOfMember(false)
+                    setMemberError(null)
+                  }}
+                  className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition ${
+                    formIsChildMember
+                      ? 'bg-white text-sky-900 shadow-sm'
+                      : 'text-neutral-600 hover:text-neutral-950'
+                  }`}
+                >
+                  <Baby className="h-3.5 w-3.5" />
+                  Child Member (₹0)
+                </button>
+              </div>
+            )}
+
+            {modalMember !== 'new' && modalMember.upgradeEligible && canManage && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-950">
+                <span>
+                  Age {modalMember.age} yrs — eligible to upgrade to Youth Member.
+                </span>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => openUpgradeModal(modalMember)}
+                >
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                  Upgrade to Member
+                </Button>
+              </div>
+            )}
+
+            {formIsChildMember && (
+              <div className="grid gap-3 rounded-2xl border border-sky-200 bg-sky-50/50 p-3.5 sm:grid-cols-2">
+                {([1, 2] as const).map((slot) => {
+                  const selectedParent = slot === 1 ? formParentOne : formParentTwo
+                  const isSearching = parentPickerSlot === slot
+                  return (
+                    <div key={slot} className="relative">
+                      <FieldLabel>
+                        {slot === 1 ? 'Parent Member 1 *' : 'Parent Member 2 (Optional)'}
+                      </FieldLabel>
+                      {selectedParent ? (
+                        <div className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-sky-300 bg-white px-3 py-1.5">
+                          <span className="truncate text-sm font-bold text-neutral-950">
+                            {selectedParent.name}
+                          </span>
+                          {canManage && !formArchived && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                slot === 1 ? setFormParentOne(null) : setFormParentTwo(null)
+                              }
+                              aria-label={`Clear Parent ${slot}`}
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-rose-700"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="relative">
+                          <Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-neutral-500" />
+                          <TextInput
+                            type="text"
+                            disabled={!canManage || formArchived}
+                            value={isSearching ? parentPickerQuery : ''}
+                            onFocus={() => {
+                              setParentPickerSlot(slot)
+                              setParentPickerQuery('')
+                              setParentPickerResults([])
+                            }}
+                            onBlur={() =>
+                              setTimeout(
+                                () => setParentPickerSlot((c) => (c === slot ? null : c)),
+                                180,
+                              )
+                            }
+                            onChange={(e) => {
+                              setParentPickerSlot(slot)
+                              setParentPickerQuery(e.target.value)
+                            }}
+                            placeholder={`Search Parent ${slot}…`}
+                            className="pl-9 pr-8"
+                          />
+                          {isSearching && searchingParents && (
+                            <Loader2 className="absolute right-3 top-3.5 h-4 w-4 animate-spin text-neutral-500" />
+                          )}
+                        </div>
+                      )}
+
+                      {isSearching &&
+                        !selectedParent &&
+                        parentPickerResults.length > 0 && (
+                          <div className="absolute z-30 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-neutral-300 bg-white shadow-xl">
+                            {parentPickerResults
+                              .filter((p) =>
+                                slot === 1
+                                  ? p.id !== formParentTwo?.id
+                                  : p.id !== formParentOne?.id,
+                              )
+                              .map((p) => (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  onMouseDown={(e) => {
+                                    e.preventDefault()
+                                    if (slot === 1) {
+                                      setFormParentOne({
+                                        id: p.id,
+                                        name: p.fullName,
+                                        surname: p.surname,
+                                        handlerId: p.handlerId,
+                                        subsStatus: p.subsStatus,
+                                      })
+                                      if (!formSurname.trim() && p.surname) {
+                                        setFormSurname(p.surname)
+                                      }
+                                      if (!formHandlerId && p.handlerId) {
+                                        setFormHandlerId(String(p.handlerId))
+                                      }
+                                    } else {
+                                      setFormParentTwo({
+                                        id: p.id,
+                                        name: p.fullName,
+                                        subsStatus: p.subsStatus,
+                                      })
+                                    }
+                                    setParentPickerSlot(null)
+                                    setParentPickerQuery('')
+                                    setParentPickerResults([])
+                                  }}
+                                  className="flex min-h-11 w-full items-center justify-between gap-2 border-b border-neutral-200 px-3 py-2 text-left text-xs last:border-b-0 hover:bg-neutral-100"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="truncate font-bold text-neutral-950">
+                                      {p.fullName}
+                                    </div>
+                                    <div className="text-neutral-500">
+                                      {p.memberCode || 'Member'}
+                                      {p.phone ? ` · ${p.phone}` : ''}
+                                    </div>
+                                  </div>
+                                  <StatusBadge
+                                    tone={statusTone(
+                                      p.subsStatus as MemberRow['subsStatus'],
+                                    )}
+                                  >
+                                    {p.subsStatus}
+                                  </StatusBadge>
+                                </button>
+                              ))}
+                          </div>
+                        )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <FieldLabel htmlFor="m-code">Member Code</FieldLabel>
@@ -2256,7 +2705,7 @@ export function MembersClient({
                   disabled={!canManage || formArchived}
                   value={formMemberCode}
                   onChange={(e) => setFormMemberCode(e.target.value)}
-                  placeholder="Auto (MEM-XXX)"
+                  placeholder={formIsChildMember ? 'Auto (CHD-XXX)' : 'Auto (MEM-XXX)'}
                 />
               </div>
               <div>
@@ -2344,10 +2793,23 @@ export function MembersClient({
                 />
               </div>
               <div>
-                <FieldLabel htmlFor="m-dob">Date of Birth</FieldLabel>
+                <div className="mb-1.5 flex items-center justify-between gap-1">
+                  <label htmlFor="m-dob" className="text-sm font-bold text-neutral-800">
+                    Date of Birth {formIsChildMember ? '*' : ''}
+                  </label>
+                  {(() => {
+                    const age = getMemberAge(formDob)
+                    return age !== null ? (
+                      <span className="text-xs font-bold text-sky-700 tabular-nums">
+                        {age} yrs
+                      </span>
+                    ) : null
+                  })()}
+                </div>
                 <TextInput
                   id="m-dob"
                   type="date"
+                  required={formIsChildMember}
                   disabled={!canManage || formArchived}
                   value={formDob}
                   onChange={(e) => setFormDob(e.target.value)}
@@ -2370,18 +2832,20 @@ export function MembersClient({
 
             <div className='w-full h-[1px] bg-neutral-200 my-8' />
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div>
-                <FieldLabel htmlFor="m-subs">Annual Subs (₹)</FieldLabel>
-                <TextInput
-                  id="m-subs"
-                  type="number"
-                  min={0}
-                  disabled={!canManage || formArchived}
-                  value={formSubsAmt}
-                  onChange={(e) => setFormSubsAmt(e.target.value)}
-                />
-              </div>
+            <div className={`grid grid-cols-1 gap-3 ${formIsChildMember ? 'sm:grid-cols-1' : 'sm:grid-cols-3'}`}>
+              {!formIsChildMember && (
+                <div>
+                  <FieldLabel htmlFor="m-subs">Annual Subs (₹)</FieldLabel>
+                  <TextInput
+                    id="m-subs"
+                    type="number"
+                    min={0}
+                    disabled={!canManage || formArchived}
+                    value={formSubsAmt}
+                    onChange={(e) => setFormSubsAmt(e.target.value)}
+                  />
+                </div>
+              )}
               <div>
                 <FieldLabel htmlFor="m-handler">C/Member (Handler)</FieldLabel>
                 <SelectInput
@@ -2406,74 +2870,78 @@ export function MembersClient({
                   ))}
                 </SelectInput>
               </div>
-              <div>
-                <FieldLabel htmlFor="m-joined">Member Since</FieldLabel>
-                <SelectInput
-                  id="m-joined"
-                  disabled={!canManage || formArchived}
-                  value={formJoinedFy}
-                  onChange={(e) => setFormJoinedFy(e.target.value)}
-                >
-                  <option value="">Auto (Earliest Receipt)</option>
-                  {selectableFys.map((fy) => (
-                    <option key={fy.code} value={fy.code}>
-                      {formatFinancialYearShort(fy.code)} (Apr {fy.startYear})
-                    </option>
-                  ))}
-                </SelectInput>
-              </div>
+              {!formIsChildMember && (
+                <div>
+                  <FieldLabel htmlFor="m-joined">Member Since</FieldLabel>
+                  <SelectInput
+                    id="m-joined"
+                    disabled={!canManage || formArchived}
+                    value={formJoinedFy}
+                    onChange={(e) => setFormJoinedFy(e.target.value)}
+                  >
+                    <option value="">Auto (Earliest Receipt)</option>
+                    {selectableFys.map((fy) => (
+                      <option key={fy.code} value={fy.code}>
+                        {formatFinancialYearShort(fy.code)} (Apr {fy.startYear})
+                      </option>
+                    ))}
+                  </SelectInput>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col gap-4 pt-1 mb-10">
-              <div className='grid grid-cols-2 gap-2'>
-                <label
-                  className={`col-span-2 inline-flex border border-blue-500 p-3 rounded-xl items-center gap-2 text-sm font-bold text-neutral-800 ${!canManage || formArchived ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
-                    } ${formYouth ? 'bg-blue-50' : ''}`}
-                >
-                  <input
-                    type="checkbox"
-                    disabled={!canManage || formArchived}
-                    checked={formYouth}
-                    onChange={(e) => setFormYouth(e.target.checked)}
-                    className="h-5 w-5 rounded accent-neutral-900"
-                  />
-                  <span className='flex-1'>Youth Member</span>
-                </label>
-                <label
-                  className={`inline-flex border border-yellow-500 p-3 rounded-xl items-center gap-2 text-sm font-bold text-neutral-800 ${!canManage || formArchived ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
-                    } ${formSpouseOfMember ? 'bg-yellow-50' : ''}`}
-                >
-                  <input
-                    type="checkbox"
-                    disabled={!canManage || formArchived}
-                    checked={formSpouseOfMember}
-                    onChange={(e) => {
-                      const checked = e.target.checked
-                      setFormSpouseOfMember(checked)
-                      if (checked) setFormChildOfMember(false)
-                    }}
-                    className="h-5 w-5 rounded accent-neutral-900"
-                  />
-                  <span className='flex-1'>Spouse of a Member</span>
-                </label>
-                <label
-                  className={`inline-flex border border-green-500 p-3 rounded-xl items-center gap-2 text-sm font-bold text-neutral-800 ${!canManage || formArchived ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
-                    } ${formChildOfMember ? 'bg-green-50' : ''}`}
-                >
-                  <input
-                    type="checkbox"
-                    disabled={!canManage || formArchived}
-                    checked={formChildOfMember}
-                    onChange={(e) => {
-                      const checked = e.target.checked
-                      setFormChildOfMember(checked)
-                      if (checked) setFormSpouseOfMember(false)
-                    }}
-                    className="h-5 w-5 rounded accent-neutral-900"
-                  />
-                  <span className='flex-1'>Child of a Member</span>
-                </label>
-              </div>
+              {!formIsChildMember && (
+                <div className='grid grid-cols-2 gap-2'>
+                  <label
+                    className={`col-span-2 inline-flex border border-blue-500 p-3 rounded-xl items-center gap-2 text-sm font-bold text-neutral-800 ${!canManage || formArchived ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
+                      } ${formYouth ? 'bg-blue-50' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!canManage || formArchived}
+                      checked={formYouth}
+                      onChange={(e) => setFormYouth(e.target.checked)}
+                      className="h-5 w-5 rounded accent-neutral-900"
+                    />
+                    <span className='flex-1'>Youth Member</span>
+                  </label>
+                  <label
+                    className={`inline-flex border border-yellow-500 p-3 rounded-xl items-center gap-2 text-sm font-bold text-neutral-800 ${!canManage || formArchived ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
+                      } ${formSpouseOfMember ? 'bg-yellow-50' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!canManage || formArchived}
+                      checked={formSpouseOfMember}
+                      onChange={(e) => {
+                        const checked = e.target.checked
+                        setFormSpouseOfMember(checked)
+                        if (checked) setFormChildOfMember(false)
+                      }}
+                      className="h-5 w-5 rounded accent-neutral-900"
+                    />
+                    <span className='flex-1'>Spouse of a Member</span>
+                  </label>
+                  <label
+                    className={`inline-flex border border-green-500 p-3 rounded-xl items-center gap-2 text-sm font-bold text-neutral-800 ${!canManage || formArchived ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
+                      } ${formChildOfMember ? 'bg-green-50' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!canManage || formArchived}
+                      checked={formChildOfMember}
+                      onChange={(e) => {
+                        const checked = e.target.checked
+                        setFormChildOfMember(checked)
+                        if (checked) setFormSpouseOfMember(false)
+                      }}
+                      className="h-5 w-5 rounded accent-neutral-900"
+                    />
+                    <span className='flex-1'>Child of a Member</span>
+                  </label>
+                </div>
+              )}
               <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-neutral-900">
                 <div className="w-full rounded-xl border border-orange-600 bg-orange-100 p-4">
                   <span className='inline-flex gap-2'>
@@ -2738,6 +3206,117 @@ export function MembersClient({
                 className="flex-[1.5]"
               >
                 Confirm Reassign
+              </Button>
+            </div>
+          </form>
+        </ModalShell>
+      )}
+
+      {/* UPGRADE CHILD MEMBER -> REGULAR MEMBER MODAL */}
+      {upgradeTarget && canManage && (
+        <ModalShell
+          title="Upgrade Child Member to Member"
+          subtitle={`${upgradeTarget.fullName}${upgradeTarget.age !== null ? ` · Age ${upgradeTarget.age} yrs` : ''}`}
+          badge={<StatusBadge tone="amber">15+ Upgrade</StatusBadge>}
+          onClose={() => setUpgradeTarget(null)}
+          disableClose={upgrading}
+          maxWidthClass="max-w-lg"
+        >
+          <form onSubmit={handleUpgradeSubmit} className="space-y-4">
+            {upgradeError && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-sm font-semibold text-rose-900">
+                {upgradeError}
+              </div>
+            )}
+
+            <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3.5 text-xs text-neutral-700">
+              Converting <strong className="text-neutral-950">{upgradeTarget.fullName}</strong>{' '}
+              from Child Member ({upgradeTarget.memberCode || 'CHD'}) to regular Youth membership
+              starts subscription tracking from{' '}
+              <strong className="text-neutral-950">
+                {formatFinancialYearShort(upgradeJoinedFy)}
+              </strong>{' '}
+              with zero retroactive arrears, while preserving past booking history.
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <FieldLabel htmlFor="upg-subs">Annual Subs (₹)</FieldLabel>
+                <TextInput
+                  id="upg-subs"
+                  type="number"
+                  min={0}
+                  disabled={upgrading}
+                  value={upgradeSubsAmt}
+                  onChange={(e) => setUpgradeSubsAmt(e.target.value)}
+                />
+              </div>
+              <div>
+                <FieldLabel htmlFor="upg-joined">Member Since</FieldLabel>
+                <SelectInput
+                  id="upg-joined"
+                  disabled={upgrading}
+                  value={upgradeJoinedFy}
+                  onChange={(e) => setUpgradeJoinedFy(e.target.value)}
+                >
+                  {selectableFys.map((fy) => (
+                    <option key={fy.code} value={fy.code}>
+                      {formatFinancialYearShort(fy.code)} (Apr {fy.startYear})
+                    </option>
+                  ))}
+                </SelectInput>
+              </div>
+              <div>
+                <FieldLabel htmlFor="upg-handler">C/Member (Handler)</FieldLabel>
+                <SelectInput
+                  id="upg-handler"
+                  disabled={upgrading}
+                  value={upgradeHandlerId}
+                  onChange={(e) => setUpgradeHandlerId(e.target.value)}
+                >
+                  <option value="">Unassigned</option>
+                  {activeHandlers.map((h) => (
+                    <option key={h.id} value={String(h.id)}>
+                      {h.name}
+                    </option>
+                  ))}
+                </SelectInput>
+              </div>
+              <div>
+                <FieldLabel htmlFor="upg-ref">REF NO (Optional)</FieldLabel>
+                <TextInput
+                  id="upg-ref"
+                  disabled={upgrading}
+                  value={upgradeRefNo}
+                  onChange={(e) => setUpgradeRefNo(e.target.value)}
+                  placeholder="Optional"
+                />
+              </div>
+            </div>
+
+            <label className="inline-flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-blue-400 bg-blue-50 p-3 text-sm font-bold text-neutral-900">
+              <input
+                type="checkbox"
+                disabled={upgrading}
+                checked={upgradeYouth}
+                onChange={(e) => setUpgradeYouth(e.target.checked)}
+                className="h-5 w-5 rounded accent-neutral-900"
+              />
+              <span>Youth Member (Child of a Member remains unchecked)</span>
+            </label>
+
+            <div className="flex gap-2.5 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={upgrading}
+                onClick={() => setUpgradeTarget(null)}
+                className="flex-1"
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" loading={upgrading} className="flex-[1.5]">
+                Confirm Upgrade
               </Button>
             </div>
           </form>

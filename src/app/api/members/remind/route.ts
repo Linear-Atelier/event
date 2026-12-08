@@ -108,6 +108,10 @@ export async function POST(request: Request) {
     const nowIso = new Date().toISOString()
 
     for (const m of membersRes.docs) {
+      if (m.isChildMember) {
+        skippedNoDue += 1
+        continue
+      }
       const mId = Number(m.id)
       const subs = subsByMember.get(mId) || []
       const annualRate = Number(m.subscriptionAmount) || 0
@@ -117,6 +121,7 @@ export async function POST(request: Request) {
         subscriptions: subs,
         currentFyCode: currentFy.code,
         isArchived: Boolean(m.isArchived),
+        isChildMember: Boolean(m.isChildMember),
       })
 
       if (ledger.unpaidYears.length === 0) {
