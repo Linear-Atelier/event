@@ -1,6 +1,7 @@
 import { postgresAdapter } from '@payloadcms/db-postgres'
 import { mcpPlugin } from '@payloadcms/plugin-mcp'
 import { lexicalEditor } from '@payloadcms/richtext-lexical'
+import { s3Storage } from '@payloadcms/storage-s3'
 import { sharpTransformer } from '@payloadcms/transformer-sharp'
 import path from 'path'
 import { buildConfig } from 'payload'
@@ -18,6 +19,7 @@ import { NotificationLogs } from './collections/NotificationLogs'
 import { TicketCheckinSlots } from './collections/TicketCheckinSlots'
 import { TicketTypes } from './collections/TicketTypes'
 import { Users } from './collections/Users'
+import { AssociationArticles } from './globals/AssociationArticles'
 import { PortalSettings } from './globals/PortalSettings'
 import { plunkEmailAdapter } from './lib/plunk-email-adapter'
 
@@ -48,7 +50,7 @@ export default buildConfig({
     NotificationLogs,
     Media,
   ],
-  globals: [PortalSettings],
+  globals: [PortalSettings, AssociationArticles],
   editor: lexicalEditor(),
   email: plunkEmailAdapter({
     apiKey: process.env.PLUNK_API_KEY,
@@ -76,6 +78,29 @@ export default buildConfig({
     ],
   }),
   plugins: [mcpPlugin({})],
+  storage: [
+    s3Storage({
+      enabled: Boolean(
+        process.env.R2_BUCKET &&
+          process.env.R2_ENDPOINT &&
+          process.env.R2_ACCESS_KEY_ID &&
+          process.env.R2_SECRET_ACCESS_KEY,
+      ),
+      collections: {
+        media: true,
+      },
+      bucket: process.env.R2_BUCKET || '',
+      config: {
+        endpoint: process.env.R2_ENDPOINT || '',
+        region: process.env.R2_REGION || 'auto',
+        credentials: {
+          accessKeyId: process.env.R2_ACCESS_KEY_ID || '',
+          secretAccessKey: process.env.R2_SECRET_ACCESS_KEY || '',
+        },
+        forcePathStyle: true,
+      },
+    }),
+  ],
   upload: {
     transformers: [sharpTransformer()],
   },

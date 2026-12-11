@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
+  BookOpen,
   Calendar,
   ChevronDown,
   Home,
@@ -192,6 +193,16 @@ export function AppNavbar({ user }: AppNavbarProps) {
                       <span>Members</span>
                     </Link>
                   )}
+
+                  <Link
+                    href="/articles"
+                    role="menuitem"
+                    onClick={() => setMenuOpen(false)}
+                    className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-sm font-bold text-neutral-900 transition hover:bg-neutral-100"
+                  >
+                    <BookOpen className="h-4 w-4 shrink-0 text-neutral-700" />
+                    <span>Memorandum &amp; Articles</span>
+                  </Link>
 
                   {isSuperAdmin && (
                     <Link

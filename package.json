@@ -24,6 +24,7 @@
     "@payloadcms/next": "4.0.0-beta.10",
     "@payloadcms/plugin-mcp": "4.0.0-beta.10",
     "@payloadcms/richtext-lexical": "4.0.0-beta.10",
+    "@payloadcms/storage-s3": "^4.0.0-beta.10",
     "@payloadcms/transformer-sharp": "4.0.0-beta.10",
     "@payloadcms/ui": "4.0.0-beta.10",
     "@tailwindcss/postcss": "^4.3.5",

@@ -139,6 +139,40 @@ export type SupportedTimezones =
   | 'Pacific/Fiji';
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "LexicalNodes_4548B3E8".
+ */
+export type LexicalNodes_4548B3E8 =
+  | SerializedTextNode
+  | SerializedTabNode
+  | SerializedLineBreakNode
+  | SerializedParagraphNode<LexicalNodes_4548B3E8>
+  | SerializedHorizontalRuleNode
+  | SerializedUploadNode<'media'>
+  | SerializedQuoteNode<LexicalNodes_4548B3E8>
+  | SerializedRelationshipNode<
+      | 'users'
+      | 'members'
+      | 'member-subscriptions'
+      | 'events'
+      | 'ticket-types'
+      | 'table-types'
+      | 'bookings'
+      | 'booking-tickets'
+      | 'booking-tables'
+      | 'ticket-checkin-slots'
+      | 'notification-logs'
+      | 'payload-kv'
+      | 'payload-locked-documents'
+      | 'payload-preferences'
+      | 'payload-migrations'
+    >
+  | SerializedAutoLinkNode<LexicalNodes_4548B3E8, LexicalLinkFields>
+  | SerializedLinkNode<LexicalNodes_4548B3E8, LexicalLinkFields>
+  | SerializedListNode<LexicalNodes_4548B3E8>
+  | SerializedListItemNode<LexicalNodes_4548B3E8>
+  | SerializedHeadingNode<LexicalNodes_4548B3E8>;
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "LexicalNodes_3DE324E4".
  */
 export type LexicalNodes_3DE324E4 =
@@ -200,9 +234,11 @@ export interface Config {
   fallbackLocale: null;
   globals: {
     'portal-settings': PortalSetting;
+    'association-articles': AssociationArticle;
   };
   globalsSelect: {
     'portal-settings': PortalSettingsSelect<false> | PortalSettingsSelect<true>;
+    'association-articles': AssociationArticlesSelect<false> | AssociationArticlesSelect<true>;
   };
   locale: null;
   widgets: {
@@ -691,6 +727,8 @@ export interface NotificationLog {
 export interface Media {
   id: number;
   alt: string;
+  prefix?: string | null;
+  _objectKey?: string | null;
   createdBy?: {
     relationTo: 'users';
     value: number | User;
@@ -1139,6 +1177,8 @@ export interface NotificationLogsSelect<T extends boolean = true> {
  */
 export interface MediaSelect<T extends boolean = true> {
   alt?: T;
+  prefix?: T;
+  _objectKey?: T;
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;
@@ -1251,11 +1291,228 @@ export interface PortalSetting {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "association-articles".
+ */
+export interface AssociationArticle {
+  id: number;
+  organizationName: string;
+  documentTitle: string;
+  registrationAct?: string | null;
+  registrationNumber?: string | null;
+  editionLabel?: string | null;
+  registeredOffice?: string | null;
+  adminOffice?: string | null;
+  /**
+   * Optional scanned or reprinted PDF stored in R2 for direct download on /articles.
+   */
+  officialPdf?: (number | null) | Media;
+  quickFacts?:
+    | {
+        label: string;
+        value: string;
+        articleRef?: string | null;
+        id?: string | null;
+      }[]
+    | null;
+  memorandumClauses?:
+    | {
+        clauseNumber: string;
+        title: string;
+        content: LexicalRichText<LexicalNodes_4548B3E8>;
+        id?: string | null;
+      }[]
+    | null;
+  articles?:
+    | {
+        articleNumber: string;
+        title: string;
+        section:
+          | 'definitions'
+          | 'membership'
+          | 'general_meetings'
+          | 'governing_body'
+          | 'governing_body_meetings'
+          | 'governing_body_powers'
+          | 'state_council'
+          | 'branches'
+          | 'branch_committee_powers'
+          | 'miscellaneous';
+        summary?: string | null;
+        isRepealed?: boolean | null;
+        content: LexicalRichText<LexicalNodes_4548B3E8>;
+        structuredTable?: {
+          caption?: string | null;
+          headers?:
+            | {
+                label: string;
+                id?: string | null;
+              }[]
+            | null;
+          rows?:
+            | {
+                cells?:
+                  | {
+                      value: string;
+                      id?: string | null;
+                    }[]
+                  | null;
+                id?: string | null;
+              }[]
+            | null;
+        };
+        relatedAppendices?: ('I' | 'II' | 'III' | 'IV' | 'V' | 'VI')[] | null;
+        id?: string | null;
+      }[]
+    | null;
+  appendices?:
+    | {
+        appendixNumber: string;
+        title: string;
+        articleRef?: string | null;
+        content: LexicalRichText<LexicalNodes_4548B3E8>;
+        attachment?: (number | null) | Media;
+        id?: string | null;
+      }[]
+    | null;
+  glossary?:
+    | {
+        term: string;
+        category: 'statutory_definition' | 'membership_tier' | 'governance_elections' | 'finance_funds';
+        articleRef?: string | null;
+        definition: string;
+        id?: string | null;
+      }[]
+    | null;
+  faqs?:
+    | {
+        question: string;
+        category:
+          | 'membership'
+          | 'subscriptions'
+          | 'branch_agm_elections'
+          | 'branch_committee'
+          | 'proxies_voting'
+          | 'head_office_finance';
+        answer: LexicalRichText<LexicalNodes_4548B3E8>;
+        articleRefs?: string | null;
+        id?: string | null;
+      }[]
+    | null;
+  createdBy?: {
+    relationTo: 'users';
+    value: number | User;
+  } | null;
+  updatedBy?: {
+    relationTo: 'users';
+    value: number | User;
+  } | null;
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "portal-settings_select".
  */
 export interface PortalSettingsSelect<T extends boolean = true> {
   enableWhatsappSubsReminders?: T;
   whatsappSubsTemplateName?: T;
+  createdBy?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  globalType?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "association-articles_select".
+ */
+export interface AssociationArticlesSelect<T extends boolean = true> {
+  organizationName?: T;
+  documentTitle?: T;
+  registrationAct?: T;
+  registrationNumber?: T;
+  editionLabel?: T;
+  registeredOffice?: T;
+  adminOffice?: T;
+  officialPdf?: T;
+  quickFacts?:
+    | T
+    | {
+        label?: T;
+        value?: T;
+        articleRef?: T;
+        id?: T;
+      };
+  memorandumClauses?:
+    | T
+    | {
+        clauseNumber?: T;
+        title?: T;
+        content?: T;
+        id?: T;
+      };
+  articles?:
+    | T
+    | {
+        articleNumber?: T;
+        title?: T;
+        section?: T;
+        summary?: T;
+        isRepealed?: T;
+        content?: T;
+        structuredTable?:
+          | T
+          | {
+              caption?: T;
+              headers?:
+                | T
+                | {
+                    label?: T;
+                    id?: T;
+                  };
+              rows?:
+                | T
+                | {
+                    cells?:
+                      | T
+                      | {
+                          value?: T;
+                          id?: T;
+                        };
+                    id?: T;
+                  };
+            };
+        relatedAppendices?: T;
+        id?: T;
+      };
+  appendices?:
+    | T
+    | {
+        appendixNumber?: T;
+        title?: T;
+        articleRef?: T;
+        content?: T;
+        attachment?: T;
+        id?: T;
+      };
+  glossary?:
+    | T
+    | {
+        term?: T;
+        category?: T;
+        articleRef?: T;
+        definition?: T;
+        id?: T;
+      };
+  faqs?:
+    | T
+    | {
+        question?: T;
+        category?: T;
+        answer?: T;
+        articleRefs?: T;
+        id?: T;
+      };
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;
@@ -1409,6 +1666,62 @@ export interface SerializedParagraphNode<TChildren> extends SerializedLexicalEle
   type: 'paragraph';
   textFormat: number;
   textStyle: string;
+}
+
+export interface SerializedHorizontalRuleNode {
+  type: 'horizontalrule';
+  /** @deprecated Ignored when loading. Typed as required only to match Lexical's types: rich text sent through the API, CLI or MCP may not contain it. */
+  version: number;
+}
+
+export type SerializedUploadNode<TSlugs extends keyof Config['collections'], TFields = { [k: string]: unknown }> = {
+  type: 'upload';
+  format: LexicalElementFormat;
+  id: string;
+  /** @deprecated Ignored when loading. Typed as required only to match Lexical's types: rich text sent through the API, CLI or MCP may not contain it. */
+  version: number;
+  fields: TFields;
+} & {
+  [TSlug in TSlugs]: {
+    relationTo: TSlug;
+    value: Config['collections'][TSlug]['id'] | Config['collections'][TSlug];
+  };
+}[TSlugs];
+
+export interface SerializedQuoteNode<TChildren> extends SerializedLexicalElementBase<TChildren> {
+  type: 'quote';
+}
+
+export type SerializedRelationshipNode<TSlugs extends keyof Config['collections']> = {
+  type: 'relationship';
+  format: LexicalElementFormat;
+  /** @deprecated Ignored when loading. Typed as required only to match Lexical's types: rich text sent through the API, CLI or MCP may not contain it. */
+  version: number;
+} & {
+  [TSlug in TSlugs]: {
+    relationTo: TSlug;
+    value: Config['collections'][TSlug]['id'] | Config['collections'][TSlug];
+  };
+}[TSlugs];
+
+export interface LexicalLinkFields {
+  [k: string]: unknown;
+  doc?: {
+    relationTo: string;
+    value: Config['db']['defaultIDType'] | { [k: string]: unknown; id: Config['db']['defaultIDType'] };
+  } | null;
+  linkType: 'custom' | 'internal';
+  newTab: boolean;
+  url?: string;
+}
+export interface SerializedLinkNode<TChildren, TFields = LexicalLinkFields> extends SerializedLexicalElementBase<TChildren> {
+  type: 'link';
+  fields: TFields;
+  id?: string;
+}
+export interface SerializedAutoLinkNode<TChildren, TFields = LexicalLinkFields> extends SerializedLexicalElementBase<TChildren> {
+  type: 'autolink';
+  fields: TFields;
 }
 
 export interface SerializedListNode<TChildren> extends SerializedLexicalElementBase<TChildren> {

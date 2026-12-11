@@ -457,10 +457,18 @@ export default function LoginPage() {
           </form>
         )}
 
-        <Link href="https://linearatelier.com" target="_blank" className="text-blue-600 flex items-center justify-center gap-2 underline text-center text-sm font-semibold mt-6">
-          Linear Atelier · Digital Partner
-          <CircleArrowOutUpRight className="h-4 w-4" />
-        </Link>
+        <div className="mt-6 flex flex-col items-center gap-2.5">
+          <Link
+            href="/articles"
+            className="text-sm font-bold text-neutral-700 underline underline-offset-2 hover:text-neutral-950"
+          >
+            Read Memorandum &amp; Articles of Association
+          </Link>
+          <Link href="https://linearatelier.com" target="_blank" className="text-blue-600 flex items-center justify-center gap-2 underline text-center text-sm font-semibold">
+            Linear Atelier · Digital Partner
+            <CircleArrowOutUpRight className="h-4 w-4" />
+          </Link>
+        </div>
       </div>
     </div>
   )
