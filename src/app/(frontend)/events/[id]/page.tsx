@@ -13,6 +13,7 @@ import {
 import { getServerUser } from '@/lib/auth'
 import { isScanAllowedForEventDate } from '@/lib/event-date'
 import { expandEventTables } from '@/lib/event-tables'
+import { isRazorpayBookingsEnabled } from '@/lib/razorpay'
 import {
   EventDashboardClient,
   type DashboardBookingRow,
@@ -65,7 +66,7 @@ export default async function EventDetailPage(props: {
 
   const bookingIds = bookingsRes.docs.map((b) => b.id)
 
-  const [ticketsRes, bookingTablesRes, slotsRes, byModeSql, byOfficerSql] =
+  const [ticketsRes, bookingTablesRes, slotsRes, byModeSql, byOfficerSql, razorpayEnabled] =
     await Promise.all([
       bookingIds.length > 0
         ? payload.find({
@@ -144,6 +145,7 @@ export default async function EventDetailPage(props: {
         GROUP BY u.id, u.name
         ORDER BY "totalAmount" DESC
       `),
+      isRazorpayBookingsEnabled(payload),
     ])
 
   // Index tickets, tables, and slots by bookingId
@@ -336,6 +338,7 @@ export default async function EventDetailPage(props: {
         canBook={canBook}
         canScan={canScan}
         canViewAccounts={canViewAccounts}
+        razorpayEnabled={razorpayEnabled}
       />
     </main>
   )

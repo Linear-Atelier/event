@@ -70,6 +70,7 @@ interface GateScannerClientProps {
   isSuperAdmin?: boolean
   isGateStaffOnly?: boolean
   hasBottomNav?: boolean
+  razorpayEnabled?: boolean
 }
 
 export function GateScannerClient({
@@ -79,6 +80,7 @@ export function GateScannerClient({
   isSuperAdmin = false,
   isGateStaffOnly = false,
   hasBottomNav = false,
+  razorpayEnabled = true,
 }: GateScannerClientProps) {
   const router = useRouter()
   const [selectedEventId, setSelectedEventId] = useState<number>(
@@ -1192,7 +1194,14 @@ export function GateScannerClient({
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     {(
                       [
-                        { key: 'RAZORPAY', label: isOnline ? 'Razorpay QR' : 'Razorpay (Offline)' },
+                        ...(razorpayEnabled
+                          ? ([
+                              {
+                                key: 'RAZORPAY',
+                                label: isOnline ? 'Razorpay QR' : 'Razorpay (Offline)',
+                              },
+                            ] as const)
+                          : []),
                         { key: 'CASH', label: 'Cash' },
                         { key: 'OFFICER_UPI', label: 'Officer UPI' },
                         { key: 'COMPLIMENTARY', label: 'Complimentary (₹0)' },

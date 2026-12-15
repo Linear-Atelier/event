@@ -175,6 +175,7 @@ export async function GET(request: Request) {
           ticketTypeName: tt?.name || 'Ticket',
           paxMultiplier: tt?.paxMultiplier || 1,
           memberOnly: Boolean(tt?.memberOnly),
+          childOnly: Boolean(tt?.memberOnly && tt?.childOnly),
         }
       })
     })

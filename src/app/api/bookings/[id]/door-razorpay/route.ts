@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 import config from '@payload-config'
 import { getRequestUser, userHasRole } from '@/lib/auth'
-import { createRazorpayPaymentLink } from '@/lib/razorpay'
+import { createRazorpayPaymentLink, isRazorpayBookingsEnabled } from '@/lib/razorpay'
 import type { Event } from '@/payload-types'
 
 export async function POST(
@@ -23,6 +23,12 @@ export async function POST(
     }
 
     const payload = await getPayload({ config })
+    if (!(await isRazorpayBookingsEnabled(payload))) {
+      return NextResponse.json(
+        { error: 'Razorpay payments are currently disabled by Super Admin.' },
+        { status: 403 },
+      )
+    }
     const booking = await payload.findByID({
       collection: 'bookings',
       id: bookingId,

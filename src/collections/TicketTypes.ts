@@ -5,7 +5,7 @@ export const TicketTypes: CollectionConfig = {
   slug: 'ticket-types',
   admin: {
     useAsTitle: 'name',
-    defaultColumns: ['name', 'paxMultiplier', 'memberOnly'],
+    defaultColumns: ['name', 'paxMultiplier', 'memberOnly', 'childOnly'],
     description: 'Reusable ticket categories (e.g. Couple, Stag, Lady, Kid) selectable across all events.',
   },
   access: {
@@ -15,6 +15,16 @@ export const TicketTypes: CollectionConfig = {
     delete: isSuperAdmin,
   },
   versions: false,
+  hooks: {
+    beforeValidate: [
+      ({ data }) => {
+        if (data && !data.memberOnly) {
+          data.childOnly = false
+        }
+        return data
+      },
+    ],
+  },
   fields: [
     {
       name: 'name',
@@ -40,6 +50,17 @@ export const TicketTypes: CollectionConfig = {
       name: 'memberOnly',
       type: 'checkbox',
       defaultValue: false,
+    },
+    {
+      name: 'childOnly',
+      type: 'checkbox',
+      label: 'Child Member Only',
+      defaultValue: false,
+      admin: {
+        condition: (data) => Boolean(data?.memberOnly),
+        description:
+          "Marks this Member ticket for children: officers can select a registered Child Member if in the database (blocking adult member links), or enter the child's name as plain text.",
+      },
     },
   ],
 }

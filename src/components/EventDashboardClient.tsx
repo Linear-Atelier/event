@@ -156,6 +156,7 @@ interface EventDashboardClientProps {
   canBook?: boolean
   canScan?: boolean
   canViewAccounts?: boolean
+  razorpayEnabled?: boolean
 }
 
 type TabKey = 'bookings' | 'seating' | 'accounts' | 'attendance'
@@ -185,6 +186,7 @@ export function EventDashboardClient({
   canBook = false,
   canScan = false,
   canViewAccounts = false,
+  razorpayEnabled = true,
 }: EventDashboardClientProps) {
   const router = useRouter()
   const [activeTab, setActiveTab] = useState<TabKey>('bookings')
@@ -1069,6 +1071,7 @@ export function EventDashboardClient({
           event={{ id: event.id, name: event.name }}
           booking={manageModalBooking}
           tables={tables}
+          razorpayEnabled={razorpayEnabled}
           onClose={() => setManageModalBooking(null)}
           onUpdated={(msg) => {
             setManageModalBooking(null)

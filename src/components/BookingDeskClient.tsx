@@ -91,6 +91,7 @@ interface PhaseOption {
   ticketTypeName: string
   paxMultiplier: number
   memberOnly: boolean
+  childOnly?: boolean
 }
 
 interface TableOption {
@@ -140,6 +141,7 @@ interface BookingDeskClientProps {
   initialEventId: number | null
   canCreate: boolean
   isSuperAdmin?: boolean
+  razorpayEnabled?: boolean
 }
 
 export function BookingDeskClient({
@@ -147,6 +149,7 @@ export function BookingDeskClient({
   initialEventId,
   canCreate,
   isSuperAdmin = false,
+  razorpayEnabled = true,
 }: BookingDeskClientProps) {
   const [selectedEventId, setSelectedEventId] = useState<number>(
     initialEventId || events[0]?.id || 0,
@@ -173,7 +176,7 @@ export function BookingDeskClient({
   const [emailTouched, setEmailTouched] = useState(false)
   const [paymentMode, setPaymentMode] = useState<
     'RAZORPAY' | 'CASH' | 'OFFICER_UPI' | 'COMPLIMENTARY' | 'PAY_AT_DOOR'
-  >('RAZORPAY')
+  >(razorpayEnabled ? 'RAZORPAY' : 'CASH')
   const [notes, setNotes] = useState('')
 
   // Ticket quantities & pax details
@@ -431,7 +434,11 @@ export function BookingDeskClient({
         grp.paxKeys.forEach((k) => {
           const entry = getPaxEntry(k)
           const requiresMember = Boolean(grp.phase.memberOnly)
-          if (requiresMember && !entry.memberId) {
+          const requiresChild = requiresMember && Boolean(grp.phase.childOnly)
+          const strictMemberOnly = requiresMember && !requiresChild
+          if (strictMemberOnly && !entry.memberId) {
+            missingMembers += 1
+          } else if (requiresChild && entry.memberId && !entry.isChildMember) {
             missingMembers += 1
           } else if (!entry.name.trim()) {
             missingNames += 1
@@ -510,8 +517,14 @@ export function BookingDeskClient({
       ? paxMemberResults
       : []
 
-  function selectPaxMember(key: string, m: MemberResult, requiresMember: boolean) {
+  function selectPaxMember(
+    key: string,
+    m: MemberResult,
+    requiresMember: boolean,
+    requiresChild = false,
+  ) {
     if (requiresMember && (m.isArchived || m.subsStatus !== 'active')) return
+    if (requiresChild && !m.isChildMember) return
     const parentNames = [m.parentOneName, m.parentTwoName].filter(Boolean).join(' & ') || null
     setPaxDetails((prev) => ({
       ...prev,
@@ -626,7 +639,7 @@ export function BookingDeskClient({
     }
   }
 
-  function updatePaxName(key: string, value: string) {
+  function updatePaxName(key: string, value: string, isChildSlot = false) {
     setPaxDetails((prev) => ({
       ...prev,
       [key]: {
@@ -634,11 +647,13 @@ export function BookingDeskClient({
         memberId: null,
         memberCode: null,
         subsStatus: null,
+        isChildMember: false,
+        parentNames: null,
         touched: true,
       },
     }))
 
-    if (key === firstPaxKey && !holderTouched) {
+    if (!isChildSlot && key === firstPaxKey && !holderTouched) {
       setHolderName(value)
       setSelectedMember(null)
     }
@@ -714,7 +729,15 @@ export function BookingDeskClient({
           const entry = getPaxEntry(key)
           const trimmedName = entry.name.trim()
           const requiresMember = Boolean(p.memberOnly)
-          if (requiresMember && !entry.memberId) {
+          const requiresChild = requiresMember && Boolean(p.childOnly)
+          const strictMemberOnly = requiresMember && !requiresChild
+          if (requiresChild && entry.memberId && !entry.isChildMember) {
+            setError(
+              `${p.ticketTypeName} is for Child Members — please select a registered Child Member or enter the child's name as text for Ticket #${tIdx + 1}.`,
+            )
+            return
+          }
+          if (strictMemberOnly && !entry.memberId) {
             setError(
               `${p.ticketTypeName} is Member-Only — please select a registered member for every guest on Ticket #${tIdx + 1}.`,
             )
@@ -909,13 +932,15 @@ export function BookingDeskClient({
   const capacityBlocked = !overbookingActive && hasCapacityConflict
   const isSoldOutBlocked = Boolean(capacity?.isFull && !overbookingActive)
 
-  const paymentOptions = [
-    { key: 'RAZORPAY', label: 'Razorpay', size: 'full' },
-    { key: 'CASH', label: 'Cash', size: 'half' },
-    { key: 'OFFICER_UPI', label: 'Officer UPI', size: 'half' },
-    { key: 'PAY_AT_DOOR', label: 'Pay at Door', size: 'half' },
-    { key: 'COMPLIMENTARY', label: 'Complimentary', size: 'half' },
-  ] as const
+  const paymentOptions = (
+    [
+      ...(razorpayEnabled ? [{ key: 'RAZORPAY', label: 'Razorpay', size: 'full' } as const] : []),
+      { key: 'CASH', label: 'Cash', size: 'half' },
+      { key: 'OFFICER_UPI', label: 'Officer UPI', size: 'half' },
+      { key: 'PAY_AT_DOOR', label: 'Pay at Door', size: 'half' },
+      { key: 'COMPLIMENTARY', label: 'Complimentary', size: 'half' },
+    ] as const
+  )
 
   return (
     <div className="space-y-5">
@@ -1091,6 +1116,9 @@ export function BookingDeskClient({
                                   <StatusBadge tone="neutral">
                                     {p.paxMultiplier} {p.paxMultiplier === 1 ? 'guest' : 'guests'}
                                   </StatusBadge>
+                                  {p.memberOnly && p.childOnly && (
+                                    <StatusBadge tone="sky">Child Member Only</StatusBadge>
+                                  )}
                                   {showRowPhase && (
                                     <StatusBadge tone="neutral">{p.phaseName}</StatusBadge>
                                   )}
@@ -1187,15 +1215,21 @@ export function BookingDeskClient({
                                         const isFocused = activePaxKey === paxKey
                                         const dupError = slotDuplicateErrors.get(paxKey)
                                         const requiresMember = Boolean(p.memberOnly)
-                                        const label = requiresMember
+                                        const requiresChild = requiresMember && Boolean(p.childOnly)
+                                        const strictMemberOnly = requiresMember && !requiresChild
+                                        const label = requiresChild
                                           ? p.paxMultiplier > 1
-                                            ? pIdx === 0
-                                              ? 'Member (Guest 1) *'
-                                              : `Spouse / Partner (Guest ${pIdx + 1}) *`
-                                            : 'Member *'
-                                          : p.paxMultiplier > 1
-                                            ? `Guest ${pIdx + 1} Name *`
-                                            : 'Guest Name *'
+                                            ? `Child Member (Guest ${pIdx + 1}) *`
+                                            : 'Child Member *'
+                                          : requiresMember
+                                            ? p.paxMultiplier > 1
+                                              ? pIdx === 0
+                                                ? 'Member (Guest 1) *'
+                                                : `Spouse / Partner (Guest ${pIdx + 1}) *`
+                                              : 'Member *'
+                                            : p.paxMultiplier > 1
+                                              ? `Guest ${pIdx + 1} Name *`
+                                              : 'Guest Name *'
 
                                         return (
                                           <div key={paxKey} className="relative">
@@ -1203,14 +1237,15 @@ export function BookingDeskClient({
                                               <label className="text-sm font-bold text-neutral-800">
                                                 {label}
                                               </label>
-                                              {!requiresMember && entry.memberId && (
+                                              {!strictMemberOnly && entry.memberId && (
                                                 <StatusBadge tone={subsBadgeTone(entry.subsStatus)}>
+                                                  {entry.isChildMember ? 'CHILD · ' : ''}
                                                   {entry.memberCode} · {entry.subsStatus}
                                                 </StatusBadge>
                                               )}
                                             </div>
 
-                                            {requiresMember && entry.memberId ? (
+                                            {strictMemberOnly && entry.memberId ? (
                                               <div className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2">
                                                 <div className="min-w-0">
                                                   <div className="flex items-center gap-1.5 truncate text-base font-bold text-neutral-950">
@@ -1265,23 +1300,29 @@ export function BookingDeskClient({
                                                       )
                                                     }
                                                     onChange={(e) =>
-                                                      updatePaxName(paxKey, e.target.value)
+                                                      updatePaxName(
+                                                        paxKey,
+                                                        e.target.value,
+                                                        requiresChild,
+                                                      )
                                                     }
                                                     placeholder={
-                                                      requiresMember
-                                                        ? 'Search member name or phone…'
-                                                        : 'Enter guest name or search member…'
+                                                      requiresChild
+                                                        ? 'Enter child name or search child/parent…'
+                                                        : strictMemberOnly
+                                                          ? 'Search member name or phone…'
+                                                          : 'Enter guest name or search member…'
                                                     }
                                                     className={`pl-11 pr-11 ${dupError
                                                       ? 'border-rose-400 bg-rose-50'
-                                                      : requiresMember && !entry.memberId
+                                                      : strictMemberOnly && !entry.memberId
                                                         ? 'border-amber-400 bg-amber-50/40'
                                                         : !entry.name.trim()
                                                           ? 'border-amber-400'
                                                           : ''
                                                       }`}
                                                   />
-                                                  {entry.memberId && !requiresMember && (
+                                                  {entry.memberId && !strictMemberOnly && (
                                                     <button
                                                       type="button"
                                                       onClick={() =>
@@ -1305,7 +1346,7 @@ export function BookingDeskClient({
                                                 )}
 
                                                 {!dupError &&
-                                                  requiresMember &&
+                                                  strictMemberOnly &&
                                                   entry.name.trim().length > 0 &&
                                                   !entry.memberId && (
                                                     <p className="mt-1.5 text-sm font-semibold text-amber-800">
@@ -1318,7 +1359,14 @@ export function BookingDeskClient({
                                                   (visiblePaxMemberResults.length > 0 ||
                                                     (canCreate && activePaxQuery.length >= 2)) && (
                                                     <div className="absolute z-30 mt-1.5 max-h-64 w-full overflow-y-auto rounded-xl border border-neutral-300 bg-white shadow-xl">
-                                                      {visiblePaxMemberResults.map((m) => {
+                                                      {(requiresChild
+                                                        ? [...visiblePaxMemberResults].sort(
+                                                            (a, b) =>
+                                                              Number(Boolean(b.isChildMember)) -
+                                                              Number(Boolean(a.isChildMember)),
+                                                          )
+                                                        : visiblePaxMemberResults
+                                                      ).map((m) => {
                                                         const bookedCode = bookedByMemberId.get(
                                                           m.id,
                                                         )
@@ -1330,6 +1378,8 @@ export function BookingDeskClient({
                                                                 getPaxEntry(k).memberId === m.id,
                                                             ),
                                                           )
+                                                        const childOnlyBlocked =
+                                                          requiresChild && !m.isChildMember
                                                         const archivedBlocked =
                                                           requiresMember && Boolean(m.isArchived)
                                                         const subsBlocked =
@@ -1337,6 +1387,7 @@ export function BookingDeskClient({
                                                           !m.isArchived &&
                                                           m.subsStatus !== 'active'
                                                         const canSelect =
+                                                          !childOnlyBlocked &&
                                                           !archivedBlocked &&
                                                           !subsBlocked &&
                                                           !bookedCode &&
@@ -1345,13 +1396,15 @@ export function BookingDeskClient({
                                                           ? `Booked on ${bookedCode}`
                                                           : usedElsewhereInForm
                                                             ? 'Already selected'
-                                                            : archivedBlocked
-                                                              ? 'Member archived'
-                                                              : subsBlocked
-                                                                ? m.isChildMember
-                                                                  ? 'Parent active subs required'
-                                                                  : 'Active subs required'
-                                                                : null
+                                                            : childOnlyBlocked
+                                                              ? 'Child Member required'
+                                                              : archivedBlocked
+                                                                ? 'Member archived'
+                                                                : subsBlocked
+                                                                  ? m.isChildMember
+                                                                    ? 'Parent active subs required'
+                                                                    : 'Active subs required'
+                                                                  : null
                                                         const childAge = m.isChildMember
                                                           ? getMemberAge(m.dob)
                                                           : null
@@ -1374,6 +1427,7 @@ export function BookingDeskClient({
                                                                   paxKey,
                                                                   m,
                                                                   requiresMember,
+                                                                  requiresChild,
                                                                 )
                                                             }}
                                                             className={`flex min-h-14 w-full items-center justify-between gap-2 border-b border-neutral-200 px-3.5 py-2.5 text-left last:border-b-0 ${canSelect

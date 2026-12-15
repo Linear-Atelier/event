@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react'
 import { MEMBER_TITLES, getMemberAge, type MemberTitle } from '@/lib/member-subscriptions'
+import { ApproveChildBookingsModal } from '@/components/ApproveChildBookingsModal'
 import {
   MEMBERS_PAGE_SIZE,
   type HandlerOption,
@@ -117,6 +118,8 @@ interface MembersClientProps {
   initialUnassignedCounts: UnassignedCounts
   currentFyCode: string
   canManage: boolean
+  isSuperAdmin: boolean
+  initialPendingChildCount: number
   whatsappRemindersEnabled: boolean
   initialScopedToOwn: boolean
   totalMembersCount: number
@@ -146,6 +149,8 @@ export function MembersClient({
   initialUnassignedCounts,
   currentFyCode,
   canManage,
+  isSuperAdmin,
+  initialPendingChildCount,
   whatsappRemindersEnabled,
   initialScopedToOwn,
   totalMembersCount,
@@ -158,6 +163,8 @@ export function MembersClient({
   const didMountSearchRef = useRef(false)
 
   const [members, setMembers] = useState<MemberRow[]>(initialPage.members)
+  const [pendingChildCount, setPendingChildCount] = useState<number>(initialPendingChildCount)
+  const [childApprovalModalOpen, setChildApprovalModalOpen] = useState(false)
   const [page, setPage] = useState<number>(initialPage.page)
   const [totalDocs, setTotalDocs] = useState<number>(initialPage.totalDocs)
   const [totalPages, setTotalPages] = useState<number>(initialPage.totalPages)
@@ -635,18 +642,18 @@ export function MembersClient({
       setFormParentOne(
         target.parentOneId
           ? {
-              id: target.parentOneId,
-              name: target.parentOneName || `Member #${target.parentOneId}`,
-              handlerId: target.parentOneHandlerId,
-            }
+            id: target.parentOneId,
+            name: target.parentOneName || `Member #${target.parentOneId}`,
+            handlerId: target.parentOneHandlerId,
+          }
           : null,
       )
       setFormParentTwo(
         target.parentTwoId
           ? {
-              id: target.parentTwoId,
-              name: target.parentTwoName || `Member #${target.parentTwoId}`,
-            }
+            id: target.parentTwoId,
+            name: target.parentTwoName || `Member #${target.parentTwoId}`,
+          }
           : null,
       )
       setFormArchived(target.isArchived)
@@ -1220,15 +1227,15 @@ export function MembersClient({
             priority: true,
           },
           {
-            label: 'DOB',
-            count: stats.withDob,
-            icon: Calendar,
-            priority: true,
-          },
-          {
             label: 'Email',
             count: stats.withEmail,
             icon: Mail,
+            priority: true,
+          },
+          {
+            label: 'DOB',
+            count: stats.withDob,
+            icon: Calendar,
             priority: false,
           },
           {
@@ -1243,9 +1250,8 @@ export function MembersClient({
           return (
             <div
               key={item.label}
-              className={`px-3.5 py-2 sm:px-4 sm:py-2.5 ${
-                idx % 2 === 1 ? 'border-l border-neutral-200' : ''
-              } ${idx >= 2 ? 'border-t border-neutral-200 lg:border-l lg:border-t-0' : ''}`}
+              className={`px-3.5 py-2 sm:px-4 sm:py-2.5 ${idx % 2 === 1 ? 'border-l border-neutral-200' : ''
+                } ${idx >= 2 ? 'border-t border-neutral-200 lg:border-l lg:border-t-0' : ''}`}
             >
               <div className="flex items-center justify-between gap-1.5">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-neutral-600">
@@ -1264,22 +1270,20 @@ export function MembersClient({
                   <span className="font-semibold text-neutral-400"> / {stats.total}</span>
                 </span>
                 <span
-                  className={`text-xs font-bold ${
-                    pct >= 80
+                  className={`text-xs font-bold ${pct >= 80
                       ? 'text-emerald-700'
                       : item.priority && pct < 50
                         ? 'text-amber-700'
                         : 'text-neutral-600'
-                  }`}
+                    }`}
                 >
                   {pct}%
                 </span>
               </div>
               <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-neutral-100">
                 <div
-                  className={`h-full rounded-full transition-all ${
-                    item.priority ? 'bg-amber-500' : 'bg-neutral-400'
-                  }`}
+                  className={`h-full rounded-full transition-all ${item.priority ? 'bg-amber-500' : 'bg-neutral-400'
+                    }`}
                   style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
                 />
               </div>
@@ -1321,6 +1325,36 @@ export function MembersClient({
           >
             {!loadingPage && <Users className="h-4 w-4" />}
             {loadingPage ? 'Loading all…' : `Load All Members (${totalMembersCount})`}
+          </Button>
+        </div>
+      )}
+
+      {/* Super Admin: Pending Child Member Approvals from Bookings */}
+      {isSuperAdmin && pendingChildCount > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-300 bg-sky-50 px-4 py-3">
+          <div className="flex items-start gap-2.5 text-sm text-sky-950">
+            <Baby className="mt-0.5 h-5 w-5 shrink-0 text-sky-700" />
+            <div>
+              <div className="font-extrabold">
+                {pendingChildCount}{' '}
+                {pendingChildCount === 1
+                  ? 'Child Attendee from Bookings Pending Approval'
+                  : 'Child Attendees from Bookings Pending Approval'}
+              </div>
+              <div className="text-xs text-sky-800">
+                Review plain-text child bookings matched to their primary booking holder and approve
+                them as Child Members.
+              </div>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={() => setChildApprovalModalOpen(true)}
+          >
+            <Baby className="h-4 w-4" />
+            Review &amp; Approve ({pendingChildCount})
           </Button>
         </div>
       )}
@@ -1637,15 +1671,14 @@ export function MembersClient({
                 </div>
 
                 <div
-                  className={`grid gap-2 border-t border-neutral-200 bg-neutral-50 p-2.5 ${
-                    m.isChildMember
+                  className={`grid gap-2 border-t border-neutral-200 bg-neutral-50 p-2.5 ${m.isChildMember
                       ? canManage && m.upgradeEligible
                         ? 'grid-cols-2'
                         : 'grid-cols-1'
                       : canManage && hasUnpaid
                         ? 'grid-cols-3'
                         : 'grid-cols-2'
-                  }`}
+                    }`}
                 >
                   <button
                     type="button"
@@ -2521,11 +2554,10 @@ export function MembersClient({
                     setFormIsChildMember(false)
                     setMemberError(null)
                   }}
-                  className={`min-h-9 rounded-lg px-3 text-xs font-bold transition ${
-                    !formIsChildMember
+                  className={`min-h-9 rounded-lg px-3 text-xs font-bold transition ${!formIsChildMember
                       ? 'bg-white text-neutral-950 shadow-sm'
                       : 'text-neutral-600 hover:text-neutral-950'
-                  }`}
+                    }`}
                 >
                   Regular Member
                 </button>
@@ -2540,11 +2572,10 @@ export function MembersClient({
                     setFormChildOfMember(false)
                     setMemberError(null)
                   }}
-                  className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition ${
-                    formIsChildMember
+                  className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition ${formIsChildMember
                       ? 'bg-white text-sky-900 shadow-sm'
                       : 'text-neutral-600 hover:text-neutral-950'
-                  }`}
+                    }`}
                 >
                   <Baby className="h-3.5 w-3.5" />
                   Child Member (₹0)
@@ -2795,7 +2826,7 @@ export function MembersClient({
               <div>
                 <div className="mb-1.5 flex items-center justify-between gap-1">
                   <label htmlFor="m-dob" className="text-sm font-bold text-neutral-800">
-                    Date of Birth {formIsChildMember ? '*' : ''}
+                    Date of Birth
                   </label>
                   {(() => {
                     const age = getMemberAge(formDob)
@@ -2809,7 +2840,6 @@ export function MembersClient({
                 <TextInput
                   id="m-dob"
                   type="date"
-                  required={formIsChildMember}
                   disabled={!canManage || formArchived}
                   value={formDob}
                   onChange={(e) => setFormDob(e.target.value)}
@@ -3321,6 +3351,19 @@ export function MembersClient({
             </div>
           </form>
         </ModalShell>
+      )}
+
+      {isSuperAdmin && childApprovalModalOpen && (
+        <ApproveChildBookingsModal
+          onClose={() => setChildApprovalModalOpen(false)}
+          onCountChange={(nextCount) => setPendingChildCount(nextCount)}
+          onMemberApproved={(msg, shouldReloadMembers) => {
+            setToast(msg)
+            if (shouldReloadMembers) {
+              void fetchPage({ page })
+            }
+          }}
+        />
       )}
     </div>
   )

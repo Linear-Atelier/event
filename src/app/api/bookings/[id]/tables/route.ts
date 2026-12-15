@@ -7,6 +7,7 @@ import { sendBookingNotifications } from '@/lib/notifications'
 import {
   cancelRazorpayPaymentLink,
   createRazorpayPaymentLink,
+  isRazorpayBookingsEnabled,
   type PendingUpgradeTablesPayload,
 } from '@/lib/razorpay'
 
@@ -49,6 +50,13 @@ export async function POST(
         : 'CASH'
 
     const payload = await getPayload({ config })
+
+    if (paymentMode === 'RAZORPAY' && !(await isRazorpayBookingsEnabled(payload))) {
+      return NextResponse.json(
+        { error: 'Razorpay payments are currently disabled by Super Admin.' },
+        { status: 403 },
+      )
+    }
 
     const booking = await payload.findByID({
       collection: 'bookings',

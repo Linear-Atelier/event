@@ -509,6 +509,10 @@ export interface TicketType {
    */
   paxMultiplier: number;
   memberOnly?: boolean | null;
+  /**
+   * Marks this Member ticket for children: officers can select a registered Child Member if in the database (blocking adult member links), or enter the child's name as plain text.
+   */
+  childOnly?: boolean | null;
   createdBy?: {
     relationTo: 'users';
     value: number | User;
@@ -681,6 +685,10 @@ export interface TicketCheckinSlot {
   label: string;
   attendeeName?: string | null;
   member?: (number | null) | Member;
+  /**
+   * Super Admin dismissed creating/linking a Child Member from this plain-text child booking slot.
+   */
+  childMemberDismissed?: boolean | null;
   checkedInAt?: string | null;
   checkedInByUser?: (number | null) | User;
   deviceId?: string | null;
@@ -1039,6 +1047,7 @@ export interface TicketTypesSelect<T extends boolean = true> {
   name?: T;
   paxMultiplier?: T;
   memberOnly?: T;
+  childOnly?: T;
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;
@@ -1145,6 +1154,7 @@ export interface TicketCheckinSlotsSelect<T extends boolean = true> {
   label?: T;
   attendeeName?: T;
   member?: T;
+  childMemberDismissed?: T;
   checkedInAt?: T;
   checkedInByUser?: T;
   deviceId?: T;
@@ -1270,6 +1280,10 @@ export interface PayloadLlmInstructionsSelect<T extends boolean = true> {
  */
 export interface PortalSetting {
   id: number;
+  /**
+   * When disabled, Razorpay payment options are hidden across Booking Desk, Gate Door Sales, and Booking Management, and new Razorpay payment links are blocked server-side.
+   */
+  enableRazorpayBookings?: boolean | null;
   /**
    * When enabled, Member Managers can send subscription arrears reminders via WhatsApp (both direct wa.me and Meta Cloud API template). Disabled by default until approved.
    */
@@ -1414,6 +1428,7 @@ export interface AssociationArticle {
  * via the `definition` "portal-settings_select".
  */
 export interface PortalSettingsSelect<T extends boolean = true> {
+  enableRazorpayBookings?: T;
   enableWhatsappSubsReminders?: T;
   whatsappSubsTemplateName?: T;
   createdBy?: T;

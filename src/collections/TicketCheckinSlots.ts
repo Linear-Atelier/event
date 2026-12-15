@@ -127,6 +127,15 @@ export const TicketCheckinSlots: CollectionConfig = {
       index: true,
     },
     {
+      name: 'childMemberDismissed',
+      type: 'checkbox',
+      defaultValue: false,
+      admin: {
+        description:
+          'Super Admin dismissed creating/linking a Child Member from this plain-text child booking slot.',
+      },
+    },
+    {
       name: 'checkedInAt',
       type: 'date',
       index: true,

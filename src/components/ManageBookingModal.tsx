@@ -33,6 +33,7 @@ interface ManageBookingModalProps {
   }
   booking: DashboardBookingRow
   tables: DashboardTableCard[]
+  razorpayEnabled?: boolean
   onClose: () => void
   onUpdated: (message: string) => void
 }
@@ -43,6 +44,7 @@ export function ManageBookingModal({
   event,
   booking,
   tables,
+  razorpayEnabled = true,
   onClose,
   onUpdated,
 }: ManageBookingModalProps) {
@@ -78,7 +80,7 @@ export function ManageBookingModal({
   )
   const [tablePaymentMode, setTablePaymentMode] = useState<
     'RAZORPAY' | 'CASH' | 'OFFICER_UPI' | 'COMPLIMENTARY' | 'ADD_TO_DOOR'
-  >(isUnpaidDoorBooking ? 'ADD_TO_DOOR' : 'RAZORPAY')
+  >(isUnpaidDoorBooking ? 'ADD_TO_DOOR' : razorpayEnabled ? 'RAZORPAY' : 'CASH')
   const [tableResend, setTableResend] = useState<'none' | 'both' | 'whatsapp' | 'email'>('both')
   const [upgradePendingLink, setUpgradePendingLink] = useState<{
     url: string
@@ -676,7 +678,9 @@ export function ManageBookingModal({
                           { key: 'COMPLIMENTARY', label: 'Waive (₹0)' },
                         ] as const)
                         : ([
-                          { key: 'RAZORPAY', label: 'Razorpay QR' },
+                          ...(razorpayEnabled
+                            ? ([{ key: 'RAZORPAY', label: 'Razorpay QR' }] as const)
+                            : []),
                           { key: 'CASH', label: 'Cash' },
                           { key: 'OFFICER_UPI', label: 'Officer UPI' },
                           { key: 'COMPLIMENTARY', label: 'Waive (₹0)' },
@@ -799,7 +803,9 @@ export function ManageBookingModal({
                 <div className="grid grid-cols-2 gap-2.5">
                   {(
                     [
-                      { key: 'RAZORPAY', label: 'Razorpay QR' },
+                      ...(razorpayEnabled
+                        ? ([{ key: 'RAZORPAY', label: 'Razorpay QR' }] as const)
+                        : []),
                       { key: 'CASH', label: 'Cash Collected' },
                       { key: 'OFFICER_UPI', label: 'Officer UPI' },
                       { key: 'COMPLIMENTARY', label: 'Complimentary (₹0)' },

@@ -7,10 +7,12 @@ import {
   canViewMembers,
   getDefaultRouteForUser,
   hasAnyRole,
+  isSuperAdminUser,
 } from '@/access/roles'
 import { getServerUser } from '@/lib/auth'
 import { getFinancialYearForDate } from '@/lib/financial-year'
 import { fetchHandlerDirectory, fetchMembersPage, MEMBERS_PAGE_SIZE } from '@/lib/members-query'
+import { countPendingChildApprovals } from '@/lib/pending-child-approvals'
 import { MembersClient } from '@/components/MembersClient'
 
 export const dynamic = 'force-dynamic'
@@ -23,31 +25,34 @@ export default async function MembersPage() {
   const payload = await getPayload({ config })
   const currentFy = getFinancialYearForDate(new Date())
   const scopeToOwnHandler = hasAnyRole(user, ['member_manager'])
+  const isSuperAdmin = isSuperAdminUser(user)
 
-  const [initialPage, totalCountRes, handlerDirectory, portalSettings] = await Promise.all([
-    fetchMembersPage({
-      payload,
-      user,
-      currentFyCode: currentFy.code,
-      page: 1,
-      limit: MEMBERS_PAGE_SIZE,
-      handlerFilter: scopeToOwnHandler ? String(user.id) : 'all',
-    }),
-    scopeToOwnHandler
-      ? payload.count({
-          collection: 'members',
-          user,
-          overrideAccess: false,
+  const [initialPage, totalCountRes, handlerDirectory, portalSettings, initialPendingChildCount] =
+    await Promise.all([
+      fetchMembersPage({
+        payload,
+        user,
+        currentFyCode: currentFy.code,
+        page: 1,
+        limit: MEMBERS_PAGE_SIZE,
+        handlerFilter: scopeToOwnHandler ? String(user.id) : 'all',
+      }),
+      scopeToOwnHandler
+        ? payload.count({
+            collection: 'members',
+            user,
+            overrideAccess: false,
+          })
+        : Promise.resolve(null),
+      fetchHandlerDirectory({ payload, user }),
+      payload
+        .findGlobal({
+          slug: 'portal-settings',
+          overrideAccess: true,
         })
-      : Promise.resolve(null),
-    fetchHandlerDirectory({ payload, user }),
-    payload
-      .findGlobal({
-        slug: 'portal-settings',
-        overrideAccess: true,
-      })
-      .catch(() => null),
-  ])
+        .catch(() => null),
+      isSuperAdmin ? countPendingChildApprovals(payload).catch(() => 0) : Promise.resolve(0),
+    ])
 
   const totalMembersCount = totalCountRes ? totalCountRes.totalDocs : initialPage.stats.total
 
@@ -59,6 +64,8 @@ export default async function MembersPage() {
         initialUnassignedCounts={handlerDirectory.unassignedCounts}
         currentFyCode={currentFy.code}
         canManage={canManageMembers(user)}
+        isSuperAdmin={isSuperAdmin}
+        initialPendingChildCount={initialPendingChildCount}
         whatsappRemindersEnabled={Boolean(portalSettings?.enableWhatsappSubsReminders)}
         initialScopedToOwn={scopeToOwnHandler}
         totalMembersCount={totalMembersCount}

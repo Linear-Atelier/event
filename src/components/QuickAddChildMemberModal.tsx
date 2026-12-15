@@ -56,7 +56,7 @@ interface ParentPickerProps {
   placeholder: string
 }
 
-function ParentMemberPicker({
+export function ParentMemberPicker({
   label,
   required = false,
   selected,
@@ -233,10 +233,6 @@ export function QuickAddChildMemberModal({
       setError('Child Name is required.')
       return
     }
-    if (!dob) {
-      setError('Date of Birth is required.')
-      return
-    }
 
     setSaving(true)
     setError(null)
@@ -251,7 +247,7 @@ export function QuickAddChildMemberModal({
           firstName: firstName.trim(),
           surname: surname.trim() || null,
           nickname: nickname.trim() || null,
-          dob,
+          dob: dob || null,
           phone: phone.trim() || null,
           parentOneId: parentOne.id,
           parentTwoId: parentTwo?.id || null,
@@ -272,7 +268,7 @@ export function QuickAddChildMemberModal({
         surname: saved.surname || null,
         phone: saved.phone || parentOne.phone || parentTwo?.phone || null,
         email: saved.email || parentOne.email || parentTwo?.email || null,
-        dob: saved.dob ? String(saved.dob).slice(0, 10) : dob,
+        dob: saved.dob ? String(saved.dob).slice(0, 10) : dob || null,
         isChildMember: true,
         parentOneId: parentOne.id,
         parentOneName: parentOne.fullName,
@@ -383,7 +379,7 @@ export function QuickAddChildMemberModal({
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-1">
               <label htmlFor="qc-dob" className="text-sm font-bold text-neutral-800">
-                Date of Birth *
+                Date of Birth
               </label>
               {computedAge !== null && (
                 <span className="text-xs font-bold text-sky-700 tabular-nums">
@@ -394,7 +390,6 @@ export function QuickAddChildMemberModal({
             <TextInput
               id="qc-dob"
               type="date"
-              required
               value={dob}
               onChange={(e) => setDob(e.target.value)}
             />

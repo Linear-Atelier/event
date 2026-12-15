@@ -15,6 +15,7 @@ import {
 } from '@/access/roles'
 import { getServerUser } from '@/lib/auth'
 import { isEventPast, isScanAllowedForEventDate } from '@/lib/event-date'
+import { isRazorpayBookingsEnabled } from '@/lib/razorpay'
 import { GateScannerClient } from '@/components/GateScannerClient'
 
 export const dynamic = 'force-dynamic'
@@ -29,14 +30,17 @@ export default async function GateScanPage(props: {
   const sp = await props.searchParams
   const payload = await getPayload({ config })
 
-  const eventsRes = await payload.find({
-    collection: 'events',
-    user,
-    overrideAccess: false,
-    sort: 'date',
-    limit: 50,
-    depth: 0,
-  })
+  const [eventsRes, razorpayEnabled] = await Promise.all([
+    payload.find({
+      collection: 'events',
+      user,
+      overrideAccess: false,
+      sort: 'date',
+      limit: 50,
+      depth: 0,
+    }),
+    isRazorpayBookingsEnabled(payload),
+  ])
 
   const now = new Date()
   const nextUpcomingEvent =
@@ -74,6 +78,7 @@ export default async function GateScanPage(props: {
           isSuperAdmin={isSuperAdmin}
           isGateStaffOnly={isGateStaffOnly}
           hasBottomNav={hasBottomNav}
+          razorpayEnabled={razorpayEnabled}
         />
       </main>
     </div>

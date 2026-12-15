@@ -10,6 +10,7 @@ import { sendBookingNotifications } from './notifications'
 import {
   createRazorpayPaymentLink,
   expireStalePendingBookings,
+  isRazorpayBookingsEnabled,
   RAZORPAY_HOLD_MINUTES,
 } from './razorpay'
 
@@ -125,6 +126,7 @@ export async function createFullBooking(input: CreateBookingInput) {
       ticketTypeName: string
       paxMultiplier: number
       memberOnly: boolean
+      childOnly: boolean
       maxQty: number | null
     }
   >()
@@ -143,6 +145,7 @@ export async function createFullBooking(input: CreateBookingInput) {
         ticketTypeName: tt?.name || 'Ticket',
         paxMultiplier: Math.max(1, Number(tt?.paxMultiplier) || 1),
         memberOnly: Boolean(tt?.memberOnly),
+        childOnly: Boolean(tt?.memberOnly && tt?.childOnly),
         maxQty: row.maxQty != null && Number(row.maxQty) > 0 ? Math.floor(Number(row.maxQty)) : null,
       })
     }
@@ -156,6 +159,7 @@ export async function createFullBooking(input: CreateBookingInput) {
     ticketTypeName: string
     paxMultiplier: number
     memberOnly: boolean
+    childOnly: boolean
     maxQty: number | null
     quantity: number
     paxList: TicketPaxInput[]
@@ -164,6 +168,7 @@ export async function createFullBooking(input: CreateBookingInput) {
   let totalPax = 0
   let totalAmount = 0
   const requiredMemberIds = new Set<number>()
+  const childOnlyMemberIds = new Set<number>()
 
   for (const item of input.tickets) {
     const qty = Math.max(0, Math.floor(Number(item.quantity) || 0))
@@ -196,6 +201,10 @@ export async function createFullBooking(input: CreateBookingInput) {
       for (let i = 0; i < sanitizedPaxList.length; i++) {
         const attendee = sanitizedPaxList[i]
         if (!attendee?.memberId) {
+          if (resolved.childOnly) {
+            // Flexible Child Member ticket: plain-text name is allowed when child is not yet in DB
+            continue
+          }
           const ticketNo = Math.floor(i / paxPerTicket) + 1
           const paxNo = (i % paxPerTicket) + 1
           throw new Error(
@@ -203,6 +212,9 @@ export async function createFullBooking(input: CreateBookingInput) {
           )
         }
         requiredMemberIds.add(attendee.memberId)
+        if (resolved.childOnly) {
+          childOnlyMemberIds.add(attendee.memberId)
+        }
       }
     }
 
@@ -230,6 +242,11 @@ export async function createFullBooking(input: CreateBookingInput) {
       if (memberDoc.isArchived) {
         throw new Error(
           `Member "${memberDoc.fullName}" (${memberDoc.memberCode}) is archived and cannot be booked on a Member-Only ticket.`,
+        )
+      }
+      if (childOnlyMemberIds.has(id) && !memberDoc.isChildMember) {
+        throw new Error(
+          `"${memberDoc.fullName}" (${memberDoc.memberCode}) is not a Child Member — this ticket is restricted to Child Members only.`,
         )
       }
       if (memberDoc.isChildMember) {
@@ -446,6 +463,11 @@ export async function createFullBooking(input: CreateBookingInput) {
 
   const bookingCode = await generateNextBookingCode(payload, eventDoc.id, eventDoc.code)
   const isRazorpayPending = !isPayAtDoor && input.paymentMode === 'RAZORPAY' && totalAmount > 0
+  if (isRazorpayPending && !(await isRazorpayBookingsEnabled(payload))) {
+    throw new Error(
+      'Razorpay payments for bookings are currently disabled by Super Admin. Please use Cash, Officer UPI, or Pay at Door.',
+    )
+  }
   const paymentExpiresAt = isRazorpayPending
     ? new Date(Date.now() + RAZORPAY_HOLD_MINUTES * 60 * 1000).toISOString()
     : undefined

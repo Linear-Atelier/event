@@ -69,12 +69,6 @@ export async function POST(request: Request) {
     } | null = null
 
     if (isChildMember) {
-      if (!dob) {
-        return NextResponse.json(
-          { error: 'Date of Birth is required for a Child Member.' },
-          { status: 400 },
-        )
-      }
       if (!parentOneId || !Number.isInteger(parentOneId) || parentOneId <= 0) {
         return NextResponse.json(
           { error: 'Parent Member 1 is required for a Child Member.' },

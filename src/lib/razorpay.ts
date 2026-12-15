@@ -41,6 +41,21 @@ export function isRazorpayConfigured(): boolean {
   return Boolean(getRazorpayKeyId() && getRazorpayKeySecret())
 }
 
+/**
+ * Checks Super Admin Portal Settings toggle for Razorpay bookings (defaults to true).
+ */
+export async function isRazorpayBookingsEnabled(payload: Payload): Promise<boolean> {
+  try {
+    const settings = await payload.findGlobal({
+      slug: 'portal-settings',
+      overrideAccess: true,
+    })
+    return settings?.enableRazorpayBookings !== false
+  } catch {
+    return true
+  }
+}
+
 function formatRazorpayContact(phone: string): string {
   const digits = toWhatsAppDigits(phone)
   return digits ? `+${digits}` : ''

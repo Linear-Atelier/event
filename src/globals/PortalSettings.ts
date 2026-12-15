@@ -10,6 +10,16 @@ export const PortalSettings: GlobalConfig = {
   },
   fields: [
     {
+      name: 'enableRazorpayBookings',
+      type: 'checkbox',
+      label: 'Enable Razorpay Payments for Bookings',
+      defaultValue: true,
+      admin: {
+        description:
+          'When disabled, Razorpay payment options are hidden across Booking Desk, Gate Door Sales, and Booking Management, and new Razorpay payment links are blocked server-side.',
+      },
+    },
+    {
       name: 'enableWhatsappSubsReminders',
       type: 'checkbox',
       label: 'Enable WhatsApp Subscription Reminders',

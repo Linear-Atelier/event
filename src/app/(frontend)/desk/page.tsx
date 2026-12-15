@@ -5,7 +5,7 @@ import config from '@payload-config'
 import { canBookTickets, getDefaultRouteForUser, isSuperAdminUser } from '@/access/roles'
 import { getServerUser } from '@/lib/auth'
 import { isEventPast } from '@/lib/event-date'
-import { expireStalePendingBookings } from '@/lib/razorpay'
+import { expireStalePendingBookings, isRazorpayBookingsEnabled } from '@/lib/razorpay'
 import { BookingDeskClient } from '@/components/BookingDeskClient'
 
 export const dynamic = 'force-dynamic'
@@ -21,14 +21,17 @@ export default async function BookingDeskPage(props: {
   const payload = await getPayload({ config })
   await expireStalePendingBookings(payload)
 
-  const eventsRes = await payload.find({
-    collection: 'events',
-    user,
-    overrideAccess: false,
-    sort: 'date',
-    limit: 50,
-    depth: 0,
-  })
+  const [eventsRes, razorpayEnabled] = await Promise.all([
+    payload.find({
+      collection: 'events',
+      user,
+      overrideAccess: false,
+      sort: 'date',
+      limit: 50,
+      depth: 0,
+    }),
+    isRazorpayBookingsEnabled(payload),
+  ])
 
   const now = new Date()
   const nextUpcomingEvent =
@@ -53,6 +56,7 @@ export default async function BookingDeskPage(props: {
         initialEventId={initialEventId}
         canCreate={canCreate}
         isSuperAdmin={isSuperAdminUser(user)}
+        razorpayEnabled={razorpayEnabled}
       />
     </main>
   )
