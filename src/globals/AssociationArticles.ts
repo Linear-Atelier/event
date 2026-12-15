@@ -302,7 +302,6 @@ export const AssociationArticles: GlobalConfig = {
                 {
                   name: 'content',
                   type: 'richText',
-                  required: true,
                 },
                 {
                   name: 'attachment',
