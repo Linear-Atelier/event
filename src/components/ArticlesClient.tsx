@@ -223,20 +223,28 @@ export function ArticlesClient({ data, isLoggedIn, isSuperAdmin }: ArticlesClien
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  // Handle initial URL hash deep-link (e.g. #article-96, #memo-3, #appendix-iv)
+  // Handle URL hash deep-links (e.g. #article-96, #memo-3, #appendix-iv)
   useEffect(() => {
     if (typeof window === 'undefined') return
-    const hash = window.location.hash.replace(/^#/, '')
-    if (!hash) return
-    if (hash.startsWith('appendix-')) {
-      setActiveTab('appendices')
-    } else {
-      setActiveTab('articles')
+    let scrollTimer: ReturnType<typeof setTimeout> | null = null
+
+    const syncFromHash = () => {
+      const hash = window.location.hash.replace(/^#/, '')
+      if (!hash) return
+      setActiveTab(hash.startsWith('appendix-') ? 'appendices' : 'articles')
+      if (scrollTimer) clearTimeout(scrollTimer)
+      scrollTimer = setTimeout(() => {
+        document.getElementById(hash)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }, 100)
     }
-    const timer = setTimeout(() => {
-      document.getElementById(hash)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }, 100)
-    return () => clearTimeout(timer)
+
+    const frameId = window.requestAnimationFrame(syncFromHash)
+    window.addEventListener('hashchange', syncFromHash)
+    return () => {
+      window.cancelAnimationFrame(frameId)
+      window.removeEventListener('hashchange', syncFromHash)
+      if (scrollTimer) clearTimeout(scrollTimer)
+    }
   }, [])
 
   const q = search.trim().toLowerCase()
