@@ -580,10 +580,10 @@ export function ModalShell({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[60] flex items-end justify-center bg-neutral-950/75 p-0 sm:items-center sm:p-4"
+      className="modal-backdrop-in fixed inset-0 z-[60] flex items-end justify-center bg-neutral-950/75 p-0 sm:items-center sm:p-4"
     >
       <div
-        className={`flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border shadow-2xl sm:rounded-3xl ${isDark
+        className={`modal-panel-in flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border shadow-2xl sm:rounded-3xl ${isDark
           ? 'border-neutral-800 bg-neutral-950 text-white'
           : 'border-neutral-200 bg-white text-neutral-950'
           } ${maxWidthClass}`}

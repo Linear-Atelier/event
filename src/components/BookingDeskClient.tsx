@@ -176,7 +176,7 @@ export function BookingDeskClient({
   const [emailTouched, setEmailTouched] = useState(false)
   const [paymentMode, setPaymentMode] = useState<
     'RAZORPAY' | 'CASH' | 'OFFICER_UPI' | 'COMPLIMENTARY' | 'PAY_AT_DOOR'
-  >(razorpayEnabled ? 'RAZORPAY' : 'CASH')
+  >(razorpayEnabled ? 'RAZORPAY' : 'OFFICER_UPI')
   const [notes, setNotes] = useState('')
 
   // Ticket quantities & pax details
@@ -200,6 +200,38 @@ export function BookingDeskClient({
   // Submission & modals
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [reviewDraft, setReviewDraft] = useState<{
+    eventId: number
+    eventName: string
+    memberId: number | null
+    memberCode: string | null
+    holderName: string
+    phone: string
+    email: string | null
+    paymentMode: 'RAZORPAY' | 'OFFICER_UPI' | 'CASH' | 'PAY_AT_DOOR' | 'COMPLIMENTARY'
+    notes: string
+    overrideCapacity: boolean
+    totalPax: number
+    tablesTotal: number
+    totalAmount: number
+    tables: string[]
+    ticketLines: Array<{
+      ticketPhaseId: string
+      quantity: number
+      paxList: Array<{ name: string; memberId: number | null }>
+    }>
+    reviewTickets: Array<{
+      ticketPhaseId: string
+      ticketTypeName: string
+      phaseName: string
+      quantity: number
+      lineTotal: number
+      entries: Array<{
+        ticketNum: number
+        guests: Array<{ name: string; isMember: boolean; isChild: boolean }>
+      }>
+    }>
+  } | null>(null)
   const [receipt, setReceipt] = useState<{
     bookingId: number
     bookingCode: string
@@ -707,7 +739,7 @@ export function BookingDeskClient({
     )
   }
 
-  async function handleCreateBooking(e: React.FormEvent) {
+  function handleCreateBooking(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
     if (!selectedEventId) {
@@ -719,11 +751,14 @@ export function BookingDeskClient({
       quantity: number
       paxList: Array<{ name: string; memberId: number | null }>
     }> = []
+    const reviewTickets: NonNullable<typeof reviewDraft>['reviewTickets'] = []
 
     for (const p of selectedPhases) {
       const quantity = quantities[p.id] || 0
       const paxList: Array<{ name: string; memberId: number | null }> = []
+      const entries: NonNullable<typeof reviewDraft>['reviewTickets'][number]['entries'] = []
       for (let tIdx = 0; tIdx < quantity; tIdx++) {
+        const guests: Array<{ name: string; isMember: boolean; isChild: boolean }> = []
         for (let pIdx = 0; pIdx < p.paxMultiplier; pIdx++) {
           const key = `${p.id}-${tIdx}-${pIdx}`
           const entry = getPaxEntry(key)
@@ -753,13 +788,34 @@ export function BookingDeskClient({
             name: trimmedName,
             memberId: entry.memberId || null,
           })
+          guests.push({
+            name: trimmedName,
+            isMember: Boolean(entry.memberId),
+            isChild: Boolean(entry.isChildMember || requiresChild),
+          })
         }
+        entries.push({ ticketNum: tIdx + 1, guests })
       }
       ticketLines.push({ ticketPhaseId: p.id, quantity, paxList })
+      reviewTickets.push({
+        ticketPhaseId: p.id,
+        ticketTypeName: p.ticketTypeName,
+        phaseName: p.phaseName,
+        quantity,
+        lineTotal: paymentMode === 'COMPLIMENTARY' ? 0 : quantity * Number(p.price || 0),
+        entries,
+      })
     }
 
     if (ticketLines.length === 0) {
       setError('Please add at least 1 ticket.')
+      return
+    }
+
+    const trimmedHolder = holderName.trim()
+    if (!trimmedHolder) {
+      setHolderTouched(true)
+      setError('Please enter the primary booking holder name.')
       return
     }
 
@@ -777,8 +833,29 @@ export function BookingDeskClient({
       return
     }
 
-    const tableLines = selectedTables.map((tableLabel) => ({ tableLabel }))
+    setReviewDraft({
+      eventId: selectedEventId,
+      eventName: activeEventName,
+      memberId: selectedMember?.id || null,
+      memberCode: selectedMember?.memberCode || null,
+      holderName: trimmedHolder,
+      phone: phoneCheck.normalized,
+      email: emailCheck.normalized,
+      paymentMode,
+      notes: notes.trim(),
+      overrideCapacity: Boolean(isSuperAdmin && overrideCapacity),
+      totalPax,
+      tablesTotal,
+      totalAmount,
+      tables: [...selectedTables],
+      ticketLines,
+      reviewTickets,
+    })
+  }
 
+  async function executeConfirmedBooking() {
+    if (!reviewDraft || submitting) return
+    setError(null)
     setSubmitting(true)
     try {
       const res = await fetch('/api/bookings/create', {
@@ -786,17 +863,17 @@ export function BookingDeskClient({
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
-          eventId: selectedEventId,
-          memberId: selectedMember?.id || null,
-          holderName,
-          phone: phoneCheck.normalized,
-          email: emailCheck.normalized,
-          payAtDoor: paymentMode === 'PAY_AT_DOOR',
-          paymentMode: paymentMode === 'PAY_AT_DOOR' ? null : paymentMode,
-          notes,
-          overrideCapacity: isSuperAdmin && overrideCapacity,
-          tickets: ticketLines,
-          tables: tableLines,
+          eventId: reviewDraft.eventId,
+          memberId: reviewDraft.memberId,
+          holderName: reviewDraft.holderName,
+          phone: reviewDraft.phone,
+          email: reviewDraft.email,
+          payAtDoor: reviewDraft.paymentMode === 'PAY_AT_DOOR',
+          paymentMode: reviewDraft.paymentMode === 'PAY_AT_DOOR' ? null : reviewDraft.paymentMode,
+          notes: reviewDraft.notes,
+          overrideCapacity: reviewDraft.overrideCapacity,
+          tickets: reviewDraft.ticketLines,
+          tables: reviewDraft.tables.map((tableLabel) => ({ tableLabel })),
         }),
       })
       const data = await res.json()
@@ -838,6 +915,8 @@ export function BookingDeskClient({
               : []),
         }),
       )
+
+      setReviewDraft(null)
 
       if (data.booking.status === 'pending_payment' && data.paymentLinkUrl) {
         setPendingPayment({
@@ -882,7 +961,7 @@ export function BookingDeskClient({
       setActivePaxKey(null)
       setPaxMemberResults([])
       setSelectedTables([])
-      loadEventMeta(selectedEventId)
+      loadEventMeta(reviewDraft.eventId)
     } catch {
       setError('Network error while saving booking')
     } finally {
@@ -935,8 +1014,8 @@ export function BookingDeskClient({
   const paymentOptions = (
     [
       ...(razorpayEnabled ? [{ key: 'RAZORPAY', label: 'Razorpay', size: 'full' } as const] : []),
-      { key: 'CASH', label: 'Cash', size: 'half' },
-      { key: 'OFFICER_UPI', label: 'Officer UPI', size: 'half' },
+      { key: 'OFFICER_UPI', label: 'Officer UPI', size: 'full' },
+      { key: 'CASH', label: 'Cash', size: 'full' },
       { key: 'PAY_AT_DOOR', label: 'Pay at Door', size: 'half' },
       { key: 'COMPLIMENTARY', label: 'Complimentary', size: 'half' },
     ] as const
@@ -1361,10 +1440,10 @@ export function BookingDeskClient({
                                                     <div className="absolute z-30 mt-1.5 max-h-64 w-full overflow-y-auto rounded-xl border border-neutral-300 bg-white shadow-xl">
                                                       {(requiresChild
                                                         ? [...visiblePaxMemberResults].sort(
-                                                            (a, b) =>
-                                                              Number(Boolean(b.isChildMember)) -
-                                                              Number(Boolean(a.isChildMember)),
-                                                          )
+                                                          (a, b) =>
+                                                            Number(Boolean(b.isChildMember)) -
+                                                            Number(Boolean(a.isChildMember)),
+                                                        )
                                                         : visiblePaxMemberResults
                                                       ).map((m) => {
                                                         const bookedCode = bookedByMemberId.get(
@@ -1865,15 +1944,162 @@ export function BookingDeskClient({
                       ? 'Generating Razorpay Link…'
                       : 'Creating Master QR Booking…'
                     : paymentMode === 'RAZORPAY' && totalAmount > 0
-                      ? `Generate Payment QR · ₹${totalAmount.toLocaleString('en-IN')}`
+                      ? `Review & Open Razorpay · ₹${totalAmount.toLocaleString('en-IN')}`
                       : paymentMode === 'PAY_AT_DOOR'
-                        ? `Reserve (Pay at Door) · ₹${totalAmount.toLocaleString('en-IN')}`
-                        : `Confirm Booking · ₹${totalAmount.toLocaleString('en-IN')}`}
+                        ? `Review Reservation · ₹${totalAmount.toLocaleString('en-IN')}`
+                        : `Review & Confirm · ₹${totalAmount.toLocaleString('en-IN')}`}
                 </button>
               </div>
             </div>
           </div>
         </form>
+      )}
+
+      {/* REVIEW BOOKING CONFIRMATION MODAL */}
+      {reviewDraft && (
+        <ModalShell
+          title="Review Booking"
+          subtitle={reviewDraft.eventName}
+          onClose={() => {
+            if (!submitting) setReviewDraft(null)
+          }}
+          disableClose={submitting}
+          maxWidthClass="max-w-md"
+        >
+          <div className="space-y-5">
+            {error && (
+              <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-900">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {/* 1. Primary Contact */}
+            <div>
+              <div className="text-xs font-semibold text-neutral-500">Booking for</div>
+              <div className="mt-0.5 text-base font-extrabold text-neutral-950">
+                {reviewDraft.holderName}
+              </div>
+              <div className="mt-0.5 text-sm text-neutral-600">
+                {reviewDraft.phone}
+                {reviewDraft.email ? ` · ${reviewDraft.email}` : ''}
+              </div>
+            </div>
+
+            {/* 2. Tickets & Guests */}
+            <div className="border-t border-neutral-200 pt-4">
+              <div className="text-xs font-semibold text-neutral-500">Tickets</div>
+              <div className="mt-2 space-y-3">
+                {reviewDraft.reviewTickets.map((line) => (
+                  <div key={line.ticketPhaseId}>
+                    <div className="flex items-baseline justify-between gap-2 text-sm">
+                      <span className="font-bold text-neutral-950">
+                        {line.quantity} × {line.ticketTypeName}
+                      </span>
+                      <span className="font-bold text-neutral-900 tabular-nums">
+                        ₹{line.lineTotal.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 space-y-0.5 text-sm text-neutral-600">
+                      {line.entries.map((entry) => (
+                        <div key={entry.ticketNum}>
+                          {line.quantity > 1 && (
+                            <span className="mr-1.5 text-xs text-neutral-400">
+                              {entry.ticketNum}.
+                            </span>
+                          )}
+                          {entry.guests.map((g) => g.name).join(', ')}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+
+                {reviewDraft.tables.length > 0 && (
+                  <div className="flex items-baseline justify-between gap-2 pt-1 text-sm">
+                    <span className="font-semibold text-neutral-700">
+                      Tables: {reviewDraft.tables.join(', ')}
+                    </span>
+                    {reviewDraft.tablesTotal > 0 && (
+                      <span className="font-bold text-neutral-900 tabular-nums">
+                        ₹{reviewDraft.tablesTotal.toLocaleString('en-IN')}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {reviewDraft.notes && (
+                  <div className="pt-1 text-xs italic text-neutral-500">
+                    Note: {reviewDraft.notes}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 3. Total & Payment Mode */}
+            <div className="flex items-baseline justify-between gap-3 border-t border-neutral-200 pt-4">
+              <div>
+                <div className="text-sm font-bold text-neutral-950">Total</div>
+                <div className="text-xs text-neutral-500">
+                  {reviewDraft.totalPax} {reviewDraft.totalPax === 1 ? 'guest' : 'guests'} ·{' '}
+                  {reviewDraft.paymentMode === 'RAZORPAY'
+                    ? 'Razorpay'
+                    : reviewDraft.paymentMode === 'OFFICER_UPI'
+                      ? 'Officer UPI'
+                      : reviewDraft.paymentMode === 'PAY_AT_DOOR'
+                        ? 'Pay at Door'
+                        : reviewDraft.paymentMode === 'COMPLIMENTARY'
+                          ? 'Complimentary'
+                          : 'Cash'}
+                </div>
+              </div>
+              <div className="text-2xl font-extrabold tracking-tight text-neutral-950 tabular-nums">
+                ₹{reviewDraft.totalAmount.toLocaleString('en-IN')}
+              </div>
+            </div>
+
+            {reviewDraft.overrideCapacity && (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+                <span>Super Admin capacity override is active.</span>
+              </div>
+            )}
+
+            {/* 4. Actions */}
+            <div className="flex gap-2.5 pt-1">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={submitting}
+                onClick={() => setReviewDraft(null)}
+                className="flex-1"
+              >
+                Edit
+              </Button>
+              <Button
+                type="button"
+                variant={
+                  reviewDraft.paymentMode === 'RAZORPAY' && reviewDraft.totalAmount > 0
+                    ? 'primary'
+                    : 'success'
+                }
+                loading={submitting}
+                onClick={() => void executeConfirmedBooking()}
+                className="flex-[1.6]"
+              >
+                {submitting
+                  ? reviewDraft.paymentMode === 'RAZORPAY' && reviewDraft.totalAmount > 0
+                    ? 'Opening Razorpay…'
+                    : 'Generating…'
+                  : reviewDraft.paymentMode === 'RAZORPAY' && reviewDraft.totalAmount > 0
+                    ? 'Open Razorpay'
+                    : reviewDraft.paymentMode === 'PAY_AT_DOOR'
+                      ? 'Confirm Reservation'
+                      : 'Generate Booking'}
+              </Button>
+            </div>
+          </div>
+        </ModalShell>
       )}
 
       {/* QUICK ADD CHILD MEMBER MODAL */}

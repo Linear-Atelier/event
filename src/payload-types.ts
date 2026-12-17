@@ -1383,7 +1383,7 @@ export interface AssociationArticle {
         appendixNumber: string;
         title: string;
         articleRef?: string | null;
-        content: LexicalRichText<LexicalNodes_4548B3E8>;
+        content?: LexicalRichText<LexicalNodes_4548B3E8> | null;
         attachment?: (number | null) | Media;
         id?: string | null;
       }[]
