@@ -184,7 +184,7 @@ export default function LoginPage() {
         </div>
 
         <SegmentedTabs
-          value={password}
+          value={mode}
           onChange={switchMode}
           items={[
             { key: 'password', label: 'Password' },
