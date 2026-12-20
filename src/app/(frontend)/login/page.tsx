@@ -28,7 +28,7 @@ type LoginMode = 'password' | 'otp'
 
 export default function LoginPage() {
   const router = useRouter()
-  const [mode, setMode] = useState<LoginMode>('otp')
+  const [mode, setMode] = useState<LoginMode>('password')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -184,11 +184,11 @@ export default function LoginPage() {
         </div>
 
         <SegmentedTabs
-          value={mode}
+          value={password}
           onChange={switchMode}
           items={[
-            { key: 'otp', label: 'Email Code (OTP)' },
             { key: 'password', label: 'Password' },
+            { key: 'otp', label: 'Email Code (OTP)' },
           ]}
         />
 
