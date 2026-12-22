@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { isEventPast } from '@/lib/event-date'
+import type { EventDemographicReport } from '@/lib/finance-event-report'
 import { getAdjacentFinancialYear } from '@/lib/financial-year'
 import {
   Button,
@@ -31,6 +32,7 @@ interface FinanceEvent {
   name: string
   date: string
   endDate?: string | null
+  venue?: string
   fyCode: string
 }
 
@@ -67,6 +69,7 @@ function getNetBookingAmount(b: FinanceBooking): number {
 
 interface FinanceClientProps {
   events: FinanceEvent[]
+  eventReportsByEventId?: Record<number, EventDemographicReport>
   currentFyCode: string
   initialFyCode?: string | null
   initialEventId: number | null
@@ -77,6 +80,7 @@ interface FinanceClientProps {
 
 export function FinanceClient({
   events,
+  eventReportsByEventId = {},
   currentFyCode,
   initialFyCode,
   initialEventId,
@@ -450,6 +454,97 @@ export function FinanceClient({
     () => (isEventScope ? events.find((e) => String(e.id) === selectedEventValue) || null : null),
     [events, isEventScope, selectedEventValue],
   )
+
+  const activePrintReport = useMemo<EventDemographicReport | null>(() => {
+    if (isEventScope) {
+      const evId = Number(selectedEventValue)
+      return eventReportsByEventId[evId] || null
+    }
+    const fyReports = eventsInSelectedFy
+      .map((e) => eventReportsByEventId[e.id])
+      .filter((r): r is EventDemographicReport => Boolean(r))
+    if (fyReports.length === 0) return null
+
+    const ticketMap = new Map<string, EventDemographicReport['ticketTypes'][number]>()
+    const phaseMap = new Map<string, EventDemographicReport['phases'][number]>()
+    const agg: EventDemographicReport = {
+      eventId: 0,
+      venue: `${fyReports.length} ${fyReports.length === 1 ? 'event' : 'events'} in ${selectedFy}`,
+      maxCapacity: null,
+      confirmedBookings: 0,
+      payAtDoorBookings: 0,
+      cancelledBookings: 0,
+      complimentaryPax: 0,
+      totalPax: 0,
+      checkedInPax: 0,
+      tablesAssigned: 0,
+      tablesRevenue: 0,
+      ticketTypes: [],
+      phases: [],
+      demographics: {
+        adultMembers: 0,
+        youthMembers: 0,
+        childMembers: 0,
+        nonMemberGuests: 0,
+      },
+      ageBuckets: {
+        under15: 0,
+        age15to25: 0,
+        age26to40: 0,
+        age41to60: 0,
+        age60plus: 0,
+        knownDobCount: 0,
+      },
+    }
+
+    for (const r of fyReports) {
+      agg.confirmedBookings += r.confirmedBookings
+      agg.payAtDoorBookings += r.payAtDoorBookings
+      agg.cancelledBookings += r.cancelledBookings
+      agg.complimentaryPax += r.complimentaryPax
+      agg.totalPax += r.totalPax
+      agg.checkedInPax += r.checkedInPax
+      agg.tablesAssigned += r.tablesAssigned
+      agg.tablesRevenue += r.tablesRevenue
+      agg.demographics.adultMembers += r.demographics.adultMembers
+      agg.demographics.youthMembers += r.demographics.youthMembers
+      agg.demographics.childMembers += r.demographics.childMembers
+      agg.demographics.nonMemberGuests += r.demographics.nonMemberGuests
+      agg.ageBuckets.under15 += r.ageBuckets.under15
+      agg.ageBuckets.age15to25 += r.ageBuckets.age15to25
+      agg.ageBuckets.age26to40 += r.ageBuckets.age26to40
+      agg.ageBuckets.age41to60 += r.ageBuckets.age41to60
+      agg.ageBuckets.age60plus += r.ageBuckets.age60plus
+      agg.ageBuckets.knownDobCount += r.ageBuckets.knownDobCount
+
+      for (const tt of r.ticketTypes) {
+        const key = `${tt.ticketTypeName}::${tt.category}`
+        const cur = ticketMap.get(key)
+        if (cur) {
+          cur.ticketsSold += tt.ticketsSold
+          cur.paxCount += tt.paxCount
+          cur.checkedInPax += tt.checkedInPax
+          cur.revenue += tt.revenue
+        } else {
+          ticketMap.set(key, { ...tt })
+        }
+      }
+      for (const ph of r.phases) {
+        const cur = phaseMap.get(ph.phaseName)
+        if (cur) {
+          cur.ticketsSold += ph.ticketsSold
+          cur.paxCount += ph.paxCount
+          cur.revenue += ph.revenue
+        } else {
+          phaseMap.set(ph.phaseName, { ...ph })
+        }
+      }
+    }
+
+    agg.ticketTypes = Array.from(ticketMap.values()).sort((a, b) => b.paxCount - a.paxCount)
+    agg.phases = Array.from(phaseMap.values()).sort((a, b) => b.paxCount - a.paxCount)
+    return agg
+  }, [isEventScope, selectedEventValue, eventReportsByEventId, eventsInSelectedFy, selectedFy])
 
   return (
     <div className="space-y-5">
@@ -944,6 +1039,299 @@ export function FinanceClient({
           </div>
         </Card>
       </div>
+
+      {/* Print-Only Page 2: Event Report, Attendance & Guest Demographics */}
+      {activePrintReport && (() => {
+        const rep = activePrintReport
+        const totalDemo =
+          rep.demographics.adultMembers +
+          rep.demographics.youthMembers +
+          rep.demographics.childMembers +
+          rep.demographics.nonMemberGuests
+        const totalMembers =
+          rep.demographics.adultMembers +
+          rep.demographics.youthMembers +
+          rep.demographics.childMembers
+        const attendancePct =
+          rep.totalPax > 0 ? Math.round((rep.checkedInPax / rep.totalPax) * 100) : 0
+        const memberPct = totalDemo > 0 ? Math.round((totalMembers / totalDemo) * 100) : 0
+        const capacityPct =
+          rep.maxCapacity && rep.maxCapacity > 0
+            ? Math.round((rep.totalPax / rep.maxCapacity) * 100)
+            : null
+        const totalTicketsSold = rep.ticketTypes.reduce((s, t) => s + t.ticketsSold, 0)
+        const totalTicketRevenue = rep.ticketTypes.reduce((s, t) => s + t.revenue, 0)
+
+        const demoSegments = [
+          { label: 'Adult Members', count: rep.demographics.adultMembers, bar: 'bg-neutral-900' },
+          { label: 'Youth Members', count: rep.demographics.youthMembers, bar: 'bg-sky-600' },
+          { label: 'Child Members', count: rep.demographics.childMembers, bar: 'bg-emerald-600' },
+          { label: 'Non-Member Guests', count: rep.demographics.nonMemberGuests, bar: 'bg-amber-500' },
+        ]
+
+        const ageSegments = [
+          { label: 'Under 15', count: rep.ageBuckets.under15 },
+          { label: '15 – 25 yrs', count: rep.ageBuckets.age15to25 },
+          { label: '26 – 40 yrs', count: rep.ageBuckets.age26to40 },
+          { label: '41 – 60 yrs', count: rep.ageBuckets.age41to60 },
+          { label: '60+ yrs', count: rep.ageBuckets.age60plus },
+        ]
+
+        return (
+          <section className="hidden print:block print:break-before-page space-y-5 pt-1">
+            {/* Page 2 Header */}
+            <div className="border-b border-neutral-300 pb-3">
+              <div className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+                AIAIA Cochin Branch · Event Report &amp; Demographics
+              </div>
+              <h2 className="mt-0.5 text-xl font-extrabold tracking-tight text-neutral-950">
+                {selectedEventObj
+                  ? `${selectedEventObj.code} — ${selectedEventObj.name}`
+                  : `${selectedFy} · All Events`}
+              </h2>
+              <div className="mt-0.5 text-xs font-medium text-neutral-600">
+                {selectedEventObj
+                  ? `${new Date(selectedEventObj.date).toLocaleDateString('en-IN', {
+                      timeZone: 'Asia/Kolkata',
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                    })} · ${rep.venue}`
+                  : rep.venue}
+              </div>
+            </div>
+
+            {/* Event KPI Grid */}
+            <div className="grid grid-cols-2 overflow-hidden rounded-2xl border border-neutral-200 bg-white">
+              <div className="border-b border-r border-neutral-200 p-4">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+                  Total Guests
+                </div>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <span className="text-2xl font-extrabold text-neutral-950 tabular-nums">
+                    {rep.totalPax}
+                  </span>
+                  <span className="text-xs font-medium text-neutral-600">
+                    {rep.confirmedBookings + rep.payAtDoorBookings} bookings
+                    {capacityPct !== null ? ` · ${capacityPct}% of ${rep.maxCapacity}` : ''}
+                  </span>
+                </div>
+              </div>
+              <div className="border-b border-neutral-200 p-4">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+                  Gate Attendance
+                </div>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <span className="text-2xl font-extrabold text-emerald-700 tabular-nums">
+                    {rep.checkedInPax} / {rep.totalPax}
+                  </span>
+                  <span className="text-xs font-medium text-neutral-600">
+                    {attendancePct}% arrived
+                  </span>
+                </div>
+              </div>
+              <div className="border-r border-neutral-200 p-4">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+                  Members vs Non-Members
+                </div>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <span className="text-2xl font-extrabold text-neutral-950 tabular-nums">
+                    {memberPct}%
+                  </span>
+                  <span className="text-xs font-medium text-neutral-600">
+                    {totalMembers} members · {rep.demographics.nonMemberGuests} guests
+                  </span>
+                </div>
+              </div>
+              <div className="p-4">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+                  Tables &amp; Exceptions
+                </div>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <span className="text-2xl font-extrabold text-neutral-950 tabular-nums">
+                    {rep.tablesAssigned}
+                  </span>
+                  <span className="text-xs font-medium text-neutral-600">
+                    tables
+                    {rep.tablesRevenue > 0
+                      ? ` (₹${rep.tablesRevenue.toLocaleString('en-IN')})`
+                      : ''}
+                    {rep.complimentaryPax > 0 ? ` · ${rep.complimentaryPax} comp` : ''}
+                    {rep.cancelledBookings > 0 ? ` · ${rep.cancelledBookings} cancelled` : ''}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Ticket Type Breakdown Table */}
+            <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white">
+              <div className="flex items-center justify-between border-b border-neutral-200 px-4 py-3">
+                <h3 className="text-sm font-extrabold text-neutral-950">
+                  Ticket Type Breakdown
+                </h3>
+                <span className="text-xs font-semibold text-neutral-500">
+                  {totalTicketsSold} {totalTicketsSold === 1 ? 'ticket' : 'tickets'} sold
+                </span>
+              </div>
+              {rep.ticketTypes.length === 0 ? (
+                <p className="px-4 py-4 text-xs text-neutral-500">No tickets sold.</p>
+              ) : (
+                <table className="min-w-full divide-y divide-neutral-200 text-left text-xs">
+                  <thead className="bg-neutral-50 text-[10px] font-bold uppercase text-neutral-600">
+                    <tr>
+                      <th className="px-4 py-2.5">Ticket Type</th>
+                      <th className="px-3 py-2.5">Category</th>
+                      <th className="px-3 py-2.5 text-right">Tickets</th>
+                      <th className="px-3 py-2.5 text-right">Guests</th>
+                      <th className="px-3 py-2.5 text-right">Checked In</th>
+                      <th className="px-4 py-2.5 text-right">Ticket Revenue</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100 tabular-nums">
+                    {rep.ticketTypes.map((tt) => (
+                      <tr key={`${tt.ticketTypeName}-${tt.category}`}>
+                        <td className="px-4 py-2.5 font-bold text-neutral-950">
+                          {tt.ticketTypeName}
+                        </td>
+                        <td className="px-3 py-2.5 text-neutral-600">{tt.category}</td>
+                        <td className="px-3 py-2.5 text-right font-semibold text-neutral-800">
+                          {tt.ticketsSold}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-bold text-neutral-950">
+                          {tt.paxCount}
+                        </td>
+                        <td className="px-3 py-2.5 text-right text-emerald-700 font-semibold">
+                          {tt.checkedInPax}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-bold text-neutral-950">
+                          ₹{tt.revenue.toLocaleString('en-IN')}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="border-t border-neutral-300 bg-neutral-50 font-extrabold text-neutral-950 tabular-nums">
+                    <tr>
+                      <td className="px-4 py-2.5" colSpan={2}>
+                        Total
+                      </td>
+                      <td className="px-3 py-2.5 text-right">{totalTicketsSold}</td>
+                      <td className="px-3 py-2.5 text-right">{rep.totalPax}</td>
+                      <td className="px-3 py-2.5 text-right text-emerald-700">
+                        {rep.checkedInPax}
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        ₹{totalTicketRevenue.toLocaleString('en-IN')}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              )}
+            </div>
+
+            {/* Guest Demographics & Age Distribution */}
+            <div className="grid grid-cols-2 gap-4">
+              {/* Membership Demographics */}
+              <div className="rounded-2xl border border-neutral-200 bg-white p-4">
+                <h3 className="text-sm font-extrabold text-neutral-950">
+                  Guest Demographics
+                </h3>
+                <div className="mt-3 space-y-2.5">
+                  {demoSegments.map((seg) => {
+                    const pct = totalDemo > 0 ? Math.round((seg.count / totalDemo) * 100) : 0
+                    return (
+                      <div key={seg.label}>
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-neutral-800">{seg.label}</span>
+                          <span className="font-bold text-neutral-950 tabular-nums">
+                            {seg.count}{' '}
+                            <span className="font-medium text-neutral-500">({pct}%)</span>
+                          </span>
+                        </div>
+                        <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-neutral-100">
+                          <div
+                            className={`h-full rounded-full ${seg.bar}`}
+                            style={{ width: `${pct}%`, printColorAdjust: 'exact' }}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* Age Group Distribution */}
+              <div className="rounded-2xl border border-neutral-200 bg-white p-4">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-sm font-extrabold text-neutral-950">
+                    Age Distribution
+                  </h3>
+                  <span className="text-[10px] font-semibold text-neutral-500 tabular-nums">
+                    {rep.ageBuckets.knownDobCount} of {rep.totalPax} with DOB
+                  </span>
+                </div>
+                {rep.ageBuckets.knownDobCount === 0 ? (
+                  <p className="mt-3 text-xs text-neutral-500">
+                    No Date of Birth records available for linked attendees yet.
+                  </p>
+                ) : (
+                  <div className="mt-3 space-y-2">
+                    {ageSegments.map((seg) => {
+                      const pct =
+                        rep.ageBuckets.knownDobCount > 0
+                          ? Math.round((seg.count / rep.ageBuckets.knownDobCount) * 100)
+                          : 0
+                      return (
+                        <div key={seg.label}>
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-neutral-800">{seg.label}</span>
+                            <span className="font-bold text-neutral-950 tabular-nums">
+                              {seg.count}{' '}
+                              <span className="font-medium text-neutral-500">({pct}%)</span>
+                            </span>
+                          </div>
+                          <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-neutral-100">
+                            <div
+                              className="h-full rounded-full bg-neutral-800"
+                              style={{ width: `${pct}%`, printColorAdjust: 'exact' }}
+                            />
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Pricing Phase Breakdown (if phases exist) */}
+            {rep.phases.length > 0 && (
+              <div className="rounded-2xl border border-neutral-200 bg-white p-4">
+                <h3 className="text-sm font-extrabold text-neutral-950">
+                  Sales by Pricing Phase
+                </h3>
+                <div className="mt-2.5 grid grid-cols-3 gap-2.5">
+                  {rep.phases.map((ph) => (
+                    <div
+                      key={ph.phaseName}
+                      className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2"
+                    >
+                      <div className="text-xs font-extrabold text-neutral-950">
+                        {ph.phaseName}
+                      </div>
+                      <div className="mt-0.5 text-[11px] font-medium text-neutral-600 tabular-nums">
+                        {ph.ticketsSold} tickets · {ph.paxCount} guests
+                      </div>
+                      <div className="mt-0.5 text-xs font-extrabold text-neutral-900 tabular-nums">
+                        ₹{ph.revenue.toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        )
+      })()}
     </div>
   )
 }

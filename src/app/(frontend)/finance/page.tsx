@@ -9,6 +9,7 @@ import {
 } from '@/access/roles'
 import { getServerUser } from '@/lib/auth'
 import { isEventPast } from '@/lib/event-date'
+import { fetchFinanceEventReports } from '@/lib/finance-event-report'
 import { getFinancialYearForDate, parseFinancialYearCode } from '@/lib/financial-year'
 import { FinanceClient, type SettlementStatus } from '@/components/FinanceClient'
 import type { Event, User } from '@/payload-types'
@@ -60,6 +61,16 @@ export default async function FinancePage(props: {
   const canConfirmReceived = canManageFinance(user)
   const canExport = canManageFinance(user)
 
+  const eventReportsByEventId = await fetchFinanceEventReports({
+    payload,
+    events: eventsRes.docs.map((e) => ({
+      id: e.id,
+      date: e.date,
+      venue: e.venue,
+      maxCapacity: e.maxCapacity ?? null,
+    })),
+  })
+
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 lg:max-w-5xl pb-20">
       <FinanceClient
@@ -69,8 +80,10 @@ export default async function FinancePage(props: {
           name: e.name,
           date: e.date,
           endDate: e.endDate || null,
+          venue: e.venue,
           fyCode: getFinancialYearForDate(e.date).code,
         }))}
+        eventReportsByEventId={eventReportsByEventId}
         currentFyCode={currentFy.code}
         initialFyCode={requestedFy}
         initialEventId={initialEventId}
