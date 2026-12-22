@@ -142,6 +142,7 @@ export async function fetchMembersPage(params: {
   currentFyCode: string
   page?: number
   limit?: number
+  all?: boolean
   handlerFilter?: string
   statusFilter?: MemberStatusFilter
   search?: string
@@ -152,6 +153,7 @@ export async function fetchMembersPage(params: {
     currentFyCode,
     page = 1,
     limit = MEMBERS_PAGE_SIZE,
+    all = false,
     handlerFilter = 'all',
     statusFilter = 'all',
     search = '',
@@ -372,12 +374,12 @@ export async function fetchMembersPage(params: {
   const activeEligible = allRows.length - children - archivedAdults
   const activePct = activeEligible > 0 ? Math.round((active / activeEligible) * 100) : 0
 
-  const safeLimit = Math.min(Math.max(1, limit), 200)
+  const safeLimit = all ? Math.max(1, matched.length) : Math.min(Math.max(1, limit), 200)
   const totalDocs = matched.length
-  const totalPages = Math.max(1, Math.ceil(totalDocs / safeLimit))
-  const safePage = Math.min(Math.max(1, page), totalPages)
+  const totalPages = all ? 1 : Math.max(1, Math.ceil(totalDocs / safeLimit))
+  const safePage = all ? 1 : Math.min(Math.max(1, page), totalPages)
   const startIdx = (safePage - 1) * safeLimit
-  const pageMembers = matched.slice(startIdx, startIdx + safeLimit)
+  const pageMembers = all ? matched : matched.slice(startIdx, startIdx + safeLimit)
 
   return {
     members: pageMembers,

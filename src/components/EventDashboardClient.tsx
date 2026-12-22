@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  Gift,
   Loader2,
   Lock,
   MapPin,
@@ -343,57 +344,62 @@ export function EventDashboardClient({
           </div>
         }
         actions={
-          canBook || canScan ? (
-            <>
-              {canBook &&
-                (isBookingOpenForEvent(event.date, event.endDate) ? (
-                  <Link
-                    href={`/desk?eventId=${event.id}`}
-                    className={buttonClasses({ variant: 'secondary', size: 'md' })}
-                  >
-                    <Ticket className="h-4 w-4" />
-                    Book Tickets
-                  </Link>
-                ) : (
+          <>
+            <Link
+              href={`/events/${event.id}/lucky-draw`}
+              className={buttonClasses({ variant: 'secondary', size: 'md' })}
+            >
+              <Gift className="h-4 w-4" />
+              Lucky Draw
+            </Link>
+            {canBook &&
+              (isBookingOpenForEvent(event.date, event.endDate) ? (
+                <Link
+                  href={`/desk?eventId=${event.id}`}
+                  className={buttonClasses({ variant: 'secondary', size: 'md' })}
+                >
+                  <Ticket className="h-4 w-4" />
+                  Book Tickets
+                </Link>
+              ) : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled
+                  title={`Bookings closed at ${formatBookingClosesLabel(event.date, event.endDate)}`}
+                >
+                  <Lock className="h-4 w-4" />
+                  Booking Closed
+                </Button>
+              ))}
+            {canScan &&
+              (event.isScanOpen === false ? (() => {
+                const winState = getEventScanWindowState(event.date, event.endDate)
+                const lockTitle =
+                  winState === 'closed'
+                    ? `Gate scan closed at ${formatScanClosesLabel(event.date, event.endDate)}`
+                    : `Gate scan opens ${formatScanOpensLabel(event.date, event.endDate)}`
+                return (
                   <Button
                     type="button"
                     variant="secondary"
                     disabled
-                    title={`Bookings closed at ${formatBookingClosesLabel(event.date, event.endDate)}`}
+                    title={lockTitle}
                   >
                     <Lock className="h-4 w-4" />
-                    Booking Closed
+                    {formatScanLockedButtonLabel(event.date, event.endDate)}
                   </Button>
-                ))}
-              {canScan &&
-                (event.isScanOpen === false ? (() => {
-                  const winState = getEventScanWindowState(event.date, event.endDate)
-                  const lockTitle =
-                    winState === 'closed'
-                      ? `Gate scan closed at ${formatScanClosesLabel(event.date, event.endDate)}`
-                      : `Gate scan opens ${formatScanOpensLabel(event.date, event.endDate)}`
-                  return (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled
-                      title={lockTitle}
-                    >
-                      <Lock className="h-4 w-4" />
-                      {formatScanLockedButtonLabel(event.date, event.endDate)}
-                    </Button>
-                  )
-                })() : (
-                  <Link
-                    href={`/scan?eventId=${event.id}`}
-                    className={buttonClasses({ variant: 'primary', size: 'md' })}
-                  >
-                    <QrCode className="h-4 w-4" />
-                    Gate Scan
-                  </Link>
-                ))}
-            </>
-          ) : undefined
+                )
+              })() : (
+                <Link
+                  href={`/scan?eventId=${event.id}`}
+                  className={buttonClasses({ variant: 'primary', size: 'md' })}
+                >
+                  <QrCode className="h-4 w-4" />
+                  Gate Scan
+                </Link>
+              ))}
+          </>
         }
       />
 

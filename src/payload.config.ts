@@ -11,6 +11,7 @@ import { Bookings } from './collections/Bookings'
 import { BookingTables } from './collections/BookingTables'
 import { BookingTickets } from './collections/BookingTickets'
 import { Events } from './collections/Events'
+import { LuckyDrawWinners } from './collections/LuckyDrawWinners'
 import { TableTypes } from './collections/TableTypes'
 import { Media } from './collections/Media'
 import { Members } from './collections/Members'
@@ -47,6 +48,7 @@ export default buildConfig({
     BookingTickets,
     BookingTables,
     TicketCheckinSlots,
+    LuckyDrawWinners,
     NotificationLogs,
     Media,
   ],

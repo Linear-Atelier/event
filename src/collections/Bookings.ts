@@ -53,6 +53,12 @@ export const Bookings: CollectionConfig = {
           req,
         })
         await req.payload.delete({
+          collection: 'lucky-draw-winners',
+          where: { booking: { equals: id } },
+          overrideAccess: true,
+          req,
+        })
+        await req.payload.delete({
           collection: 'notification-logs',
           where: { booking: { equals: id } },
           overrideAccess: true,

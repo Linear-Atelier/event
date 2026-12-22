@@ -23,11 +23,53 @@
 }
 
 @media print {
-  .no-print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+
+  .no-print,
+  header,
+  nav {
     display: none !important;
   }
+
   body {
     background-color: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .lucky-draw-print-root {
+    display: block !important;
+  }
+
+  .lucky-draw-print-sheet {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: 33mm;
+    gap: 0;
+    width: 100%;
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .lucky-draw-print-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .lucky-draw-slip {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    border: 1px dashed #525252;
+    padding: 2.5mm 3mm;
+    box-sizing: border-box;
+    background: #ffffff;
+    overflow: hidden;
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
 

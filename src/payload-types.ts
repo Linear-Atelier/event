@@ -139,16 +139,16 @@ export type SupportedTimezones =
   | 'Pacific/Fiji';
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "LexicalNodes_4548B3E8".
+ * via the `definition` "LexicalNodes_BF45966F".
  */
-export type LexicalNodes_4548B3E8 =
+export type LexicalNodes_BF45966F =
   | SerializedTextNode
   | SerializedTabNode
   | SerializedLineBreakNode
-  | SerializedParagraphNode<LexicalNodes_4548B3E8>
+  | SerializedParagraphNode<LexicalNodes_BF45966F>
   | SerializedHorizontalRuleNode
   | SerializedUploadNode<'media'>
-  | SerializedQuoteNode<LexicalNodes_4548B3E8>
+  | SerializedQuoteNode<LexicalNodes_BF45966F>
   | SerializedRelationshipNode<
       | 'users'
       | 'members'
@@ -160,17 +160,18 @@ export type LexicalNodes_4548B3E8 =
       | 'booking-tickets'
       | 'booking-tables'
       | 'ticket-checkin-slots'
+      | 'lucky-draw-winners'
       | 'notification-logs'
       | 'payload-kv'
       | 'payload-locked-documents'
       | 'payload-preferences'
       | 'payload-migrations'
     >
-  | SerializedAutoLinkNode<LexicalNodes_4548B3E8, LexicalLinkFields>
-  | SerializedLinkNode<LexicalNodes_4548B3E8, LexicalLinkFields>
-  | SerializedListNode<LexicalNodes_4548B3E8>
-  | SerializedListItemNode<LexicalNodes_4548B3E8>
-  | SerializedHeadingNode<LexicalNodes_4548B3E8>;
+  | SerializedAutoLinkNode<LexicalNodes_BF45966F, LexicalLinkFields>
+  | SerializedLinkNode<LexicalNodes_BF45966F, LexicalLinkFields>
+  | SerializedListNode<LexicalNodes_BF45966F>
+  | SerializedListItemNode<LexicalNodes_BF45966F>
+  | SerializedHeadingNode<LexicalNodes_BF45966F>;
 /**
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "LexicalNodes_3DE324E4".
@@ -200,6 +201,7 @@ export interface Config {
     'booking-tickets': BookingTicket;
     'booking-tables': BookingTable;
     'ticket-checkin-slots': TicketCheckinSlot;
+    'lucky-draw-winners': LuckyDrawWinner;
     'notification-logs': NotificationLog;
     media: Media;
     'payload-kv': PayloadKv;
@@ -220,6 +222,7 @@ export interface Config {
     'booking-tickets': BookingTicketsSelect<false> | BookingTicketsSelect<true>;
     'booking-tables': BookingTablesSelect<false> | BookingTablesSelect<true>;
     'ticket-checkin-slots': TicketCheckinSlotsSelect<false> | TicketCheckinSlotsSelect<true>;
+    'lucky-draw-winners': LuckyDrawWinnersSelect<false> | LuckyDrawWinnersSelect<true>;
     'notification-logs': NotificationLogsSelect<false> | NotificationLogsSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
@@ -706,6 +709,35 @@ export interface TicketCheckinSlot {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "lucky-draw-winners".
+ */
+export interface LuckyDrawWinner {
+  id: number;
+  event: number | Event;
+  drawMode: 'ticket' | 'guest';
+  prizeTitle: string;
+  entryCode: string;
+  winnerName: string;
+  ticketTypeName?: string | null;
+  tablesSummary?: string | null;
+  booking: number | Booking;
+  bookingTicket: number | BookingTicket;
+  checkinSlot?: (number | null) | TicketCheckinSlot;
+  drawnBy?: (number | null) | User;
+  drawnAt: string;
+  createdBy?: {
+    relationTo: 'users';
+    value: number | User;
+  } | null;
+  updatedBy?: {
+    relationTo: 'users';
+    value: number | User;
+  } | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "notification-logs".
  */
 export interface NotificationLog {
@@ -833,6 +865,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'ticket-checkin-slots';
         value: number | TicketCheckinSlot;
+      } | null)
+    | ({
+        relationTo: 'lucky-draw-winners';
+        value: number | LuckyDrawWinner;
       } | null)
     | ({
         relationTo: 'notification-logs';
@@ -1166,6 +1202,28 @@ export interface TicketCheckinSlotsSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "lucky-draw-winners_select".
+ */
+export interface LuckyDrawWinnersSelect<T extends boolean = true> {
+  event?: T;
+  drawMode?: T;
+  prizeTitle?: T;
+  entryCode?: T;
+  winnerName?: T;
+  ticketTypeName?: T;
+  tablesSummary?: T;
+  booking?: T;
+  bookingTicket?: T;
+  checkinSlot?: T;
+  drawnBy?: T;
+  drawnAt?: T;
+  createdBy?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "notification-logs_select".
  */
 export interface NotificationLogsSelect<T extends boolean = true> {
@@ -1332,7 +1390,7 @@ export interface AssociationArticle {
     | {
         clauseNumber: string;
         title: string;
-        content: LexicalRichText<LexicalNodes_4548B3E8>;
+        content: LexicalRichText<LexicalNodes_BF45966F>;
         id?: string | null;
       }[]
     | null;
@@ -1353,7 +1411,7 @@ export interface AssociationArticle {
           | 'miscellaneous';
         summary?: string | null;
         isRepealed?: boolean | null;
-        content: LexicalRichText<LexicalNodes_4548B3E8>;
+        content: LexicalRichText<LexicalNodes_BF45966F>;
         structuredTable?: {
           caption?: string | null;
           headers?:
@@ -1383,7 +1441,7 @@ export interface AssociationArticle {
         appendixNumber: string;
         title: string;
         articleRef?: string | null;
-        content?: LexicalRichText<LexicalNodes_4548B3E8> | null;
+        content?: LexicalRichText<LexicalNodes_BF45966F> | null;
         attachment?: (number | null) | Media;
         id?: string | null;
       }[]
@@ -1407,7 +1465,7 @@ export interface AssociationArticle {
           | 'branch_committee'
           | 'proxies_voting'
           | 'head_office_finance';
-        answer: LexicalRichText<LexicalNodes_4548B3E8>;
+        answer: LexicalRichText<LexicalNodes_BF45966F>;
         articleRefs?: string | null;
         id?: string | null;
       }[]
@@ -1572,6 +1630,7 @@ export interface CollectionQueryWidget {
       | 'booking-tickets'
       | 'booking-tables'
       | 'ticket-checkin-slots'
+      | 'lucky-draw-winners'
       | 'notification-logs'
       | 'media';
     where?:
@@ -1607,6 +1666,7 @@ export interface ActivityWidget {
           | 'booking-tickets'
           | 'booking-tables'
           | 'ticket-checkin-slots'
+          | 'lucky-draw-winners'
           | 'notification-logs'
           | 'media'
         )[]

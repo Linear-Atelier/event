@@ -5,7 +5,25 @@ import config from '@payload-config'
 import { canManageMembers } from '@/access/roles'
 import { getRequestUser } from '@/lib/auth'
 import { getAdjacentFinancialYear, getFinancialYearForDate } from '@/lib/financial-year'
-import type { Member, User } from '@/payload-types'
+import { fetchMembersPage, type MemberStatusFilter } from '@/lib/members-query'
+
+const VALID_STATUSES = new Set<MemberStatusFilter>([
+  'all',
+  'active',
+  'due',
+  'inactive',
+  'archived',
+  'youth',
+  'child',
+])
+
+function slugifyPart(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32)
+}
 
 export async function GET(request: Request) {
   try {
@@ -18,6 +36,12 @@ export async function GET(request: Request) {
       )
     }
 
+    const { searchParams } = new URL(request.url)
+    const handlerFilter = searchParams.get('handler') || 'all'
+    const rawStatus = (searchParams.get('status') || 'all') as MemberStatusFilter
+    const statusFilter: MemberStatusFilter = VALID_STATUSES.has(rawStatus) ? rawStatus : 'all'
+    const search = (searchParams.get('q') || '').trim()
+
     const currentFy = getFinancialYearForDate(new Date())
     const fyList = [
       getAdjacentFinancialYear(currentFy.code, -2).code,
@@ -26,40 +50,15 @@ export async function GET(request: Request) {
     ]
 
     const payload = await getPayload({ config })
-    const [membersRes, subsRes] = await Promise.all([
-      payload.find({
-        collection: 'members',
-        user,
-        overrideAccess: false,
-        sort: 'surname',
-        limit: 3000,
-        depth: 1,
-      }),
-      payload.find({
-        collection: 'member-subscriptions',
-        user,
-        overrideAccess: false,
-        where: { financialYear: { in: fyList } },
-        limit: 20000,
-        depth: 0,
-      }),
-    ])
-
-    const subsByMember = new Map<number, Map<string, { amount: number; receiptNo: string }>>()
-
-    for (const s of subsRes.docs) {
-      const mId = typeof s.member === 'object' && s.member !== null ? Number(s.member.id) : Number(s.member)
-      if (!mId) continue
-      let byFy = subsByMember.get(mId)
-      if (!byFy) {
-        byFy = new Map()
-        subsByMember.set(mId, byFy)
-      }
-      byFy.set(s.financialYear, {
-        amount: Number(s.amountPaid) || 0,
-        receiptNo: s.receiptNo || '',
-      })
-    }
+    const result = await fetchMembersPage({
+      payload,
+      user,
+      currentFyCode: currentFy.code,
+      all: true,
+      handlerFilter,
+      statusFilter,
+      search,
+    })
 
     const workbook = new ExcelJS.Workbook()
     workbook.creator = 'AIAIA Cochin Branch · Linear Atelier'
@@ -88,16 +87,9 @@ export async function GET(request: Request) {
       ]),
     ]
 
-    for (const m of membersRes.docs) {
-      const handlerName =
-        typeof m.handler === 'object' && m.handler !== null
-          ? (m.handler as User).name
-          : ''
-      const mSubs = subsByMember.get(Number(m.id))
-      const parentNames = [m.parentOne, m.parentTwo]
-        .map((p) => (typeof p === 'object' && p !== null ? (p as Member).fullName : ''))
-        .filter(Boolean)
-        .join(' & ')
+    for (const m of result.members) {
+      const parentNames = [m.parentOneName, m.parentTwoName].filter(Boolean).join(' & ')
+      const subByFy = new Map(m.subscriptions.map((s) => [s.financialYear, s]))
       const rowData: Record<string, string | number> = {
         memberCode: m.memberCode || '',
         refNo: m.refNo || '',
@@ -105,7 +97,7 @@ export async function GET(request: Request) {
         firstName: m.firstName || m.fullName,
         surname: m.surname || '',
         subs: m.isChildMember ? 0 : Number(m.subscriptionAmount) || 0,
-        handler: handlerName,
+        handler: m.handlerName || '',
         memberType: m.isChildMember ? 'Child Member' : 'Member',
         parents: parentNames,
         status: m.isArchived ? 'archived' : m.subsStatus,
@@ -116,17 +108,35 @@ export async function GET(request: Request) {
         address: m.address || '',
       }
       for (const fy of fyList) {
-        const rec = mSubs?.get(fy)
-        rowData[`fy_${fy}`] = rec ? rec.amount : ''
-        rowData[`rt_${fy}`] = rec ? rec.receiptNo : ''
+        const rec = subByFy.get(fy)
+        rowData[`fy_${fy}`] = rec ? rec.amountPaid : ''
+        rowData[`rt_${fy}`] = rec?.receiptNo || ''
       }
       sheet.addRow(rowData)
     }
 
     sheet.getRow(1).font = { bold: true }
 
+    const nameParts = ['aiaia-members']
+    if (handlerFilter === 'unassigned') {
+      nameParts.push('unassigned')
+    } else if (handlerFilter !== 'all') {
+      const handlerName = result.members.find((m) => m.handlerName)?.handlerName
+      nameParts.push(handlerName ? slugifyPart(handlerName) : `handler-${slugifyPart(handlerFilter)}`)
+    }
+    if (statusFilter !== 'all') {
+      nameParts.push(statusFilter)
+    }
+    if (search) {
+      nameParts.push('filtered')
+    }
+    if (nameParts.length === 1) {
+      nameParts.push('register')
+    }
+    nameParts.push(new Date().toISOString().slice(0, 10))
+
     const buffer = await workbook.xlsx.writeBuffer()
-    const fileName = `aiaia-members-register-${new Date().toISOString().slice(0, 10)}.xlsx`
+    const fileName = `${nameParts.join('-')}.xlsx`
 
     return new NextResponse(Buffer.from(buffer), {
       status: 200,

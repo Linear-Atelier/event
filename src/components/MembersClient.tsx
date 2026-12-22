@@ -1032,7 +1032,14 @@ export function MembersClient({
     setExporting(true)
     setToast(null)
     try {
-      const res = await fetch('/api/members/export', { credentials: 'include' })
+      const params = new URLSearchParams()
+      if (handlerFilter && handlerFilter !== 'all') params.set('handler', handlerFilter)
+      if (statusFilter && statusFilter !== 'all') params.set('status', statusFilter)
+      if (search.trim()) params.set('q', search.trim())
+      const qs = params.toString()
+      const res = await fetch(`/api/members/export${qs ? `?${qs}` : ''}`, {
+        credentials: 'include',
+      })
       if (!res.ok) {
         const data = await res.json().catch(() => null)
         setToast(data?.error || 'Failed to export Excel.')
