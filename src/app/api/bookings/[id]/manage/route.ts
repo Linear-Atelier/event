@@ -261,7 +261,7 @@ export async function POST(
         data: {
           holderName,
           phone,
-          email: email || undefined,
+          email: email || null,
           notes: notes || undefined,
         },
       })

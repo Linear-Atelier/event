@@ -433,12 +433,11 @@ export function ManageBookingModal({
                 />
               </div>
               <div>
-                <FieldLabel>Email *</FieldLabel>
+                <FieldLabel>Email</FieldLabel>
                 <TextInput
                   type="email"
                   disabled={isCancelled}
                   value={email}
-                  required
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </div>
