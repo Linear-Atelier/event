@@ -16,6 +16,7 @@ import {
   QrCode,
   RefreshCw,
   Search,
+  Scissors,
   Send,
   SlidersHorizontal,
   Ticket,
@@ -351,6 +352,13 @@ export function EventDashboardClient({
             >
               <Gift className="h-4 w-4" />
               Lucky Draw
+            </Link>
+            <Link
+              href={`/events/${event.id}/coupons`}
+              className={buttonClasses({ variant: 'secondary', size: 'md' })}
+            >
+              <Scissors className="h-4 w-4" />
+              Coupons
             </Link>
             {canBook &&
               (isBookingOpenForEvent(event.date, event.endDate) ? (
