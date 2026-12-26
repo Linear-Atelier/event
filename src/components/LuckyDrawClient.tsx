@@ -93,12 +93,17 @@ export function LuckyDrawClient({
   const [selectedTicketTypes, setSelectedTicketTypes] = useState<string[]>(
     () => initialData.ticketTypes,
   )
-  const [excludeComplimentary, setExcludeComplimentary] = useState(true)
+  const [excludeComplimentary, setExcludeComplimentary] = useState(false)
   const [excludePreviousWinners, setExcludePreviousWinners] = useState(true)
 
   const [prizeTitle, setPrizeTitle] = useState('1st Prize')
   const [stageMode, setStageMode] = useState(false)
   const stageRef = useRef<HTMLDivElement | null>(null)
+
+  // Print & Cut Slips range / filter
+  const [printFromSerial, setPrintFromSerial] = useState('')
+  const [printToSerial, setPrintToSerial] = useState('')
+  const [printSearch, setPrintSearch] = useState('')
 
   const [syncing, setSyncing] = useState(false)
   const [spinning, setSpinning] = useState(false)
@@ -189,9 +194,36 @@ export function LuckyDrawClient({
     wonTicketIds,
   ])
 
-  const printPages = useMemo(
-    () => chunkIntoPages(eligibleEntries, SLIPS_PER_PAGE),
+  const numberedSlips = useMemo(
+    () =>
+      eligibleEntries.map((entry, idx) => ({
+        entry,
+        serial: idx + 1,
+      })),
     [eligibleEntries],
+  )
+
+  const filteredPrintSlips = useMemo(() => {
+    const fromNum = printFromSerial.trim() ? Math.max(1, Math.floor(Number(printFromSerial) || 1)) : 1
+    const toNum = printToSerial.trim()
+      ? Math.max(fromNum, Math.floor(Number(printToSerial) || numberedSlips.length))
+      : numberedSlips.length
+    const q = printSearch.trim().toLowerCase()
+
+    return numberedSlips.filter(({ entry, serial }) => {
+      if (serial < fromNum || serial > toNum) return false
+      if (!q) return true
+      return (
+        entry.entryCode.toLowerCase().includes(q) ||
+        entry.bookingCode.toLowerCase().includes(q) ||
+        entry.displayName.toLowerCase().includes(q)
+      )
+    })
+  }, [numberedSlips, printFromSerial, printToSerial, printSearch])
+
+  const printPages = useMemo(
+    () => chunkIntoPages(filteredPrintSlips, SLIPS_PER_PAGE),
+    [filteredPrintSlips],
   )
 
   const totalCheckedInForMode = useMemo(
@@ -442,20 +474,18 @@ export function LuckyDrawClient({
                     setCandidateWinner(null)
                     setReelEntry(null)
                   }}
-                  className={`flex min-h-12 flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
-                    drawMode === 'guest'
+                  className={`flex min-h-12 flex-col items-start rounded-xl border px-3 py-2 text-left transition ${drawMode === 'guest'
                       ? 'border-neutral-950 bg-neutral-950 text-white'
                       : 'border-neutral-200 bg-white text-neutral-800 hover:bg-neutral-50'
-                  }`}
+                    }`}
                 >
                   <span className="flex items-center gap-1.5 text-sm font-extrabold">
                     <Users className="h-4 w-4" />
                     Guest-Wise
                   </span>
                   <span
-                    className={`text-[11px] font-semibold ${
-                      drawMode === 'guest' ? 'text-neutral-300' : 'text-neutral-500'
-                    }`}
+                    className={`text-[11px] font-semibold ${drawMode === 'guest' ? 'text-neutral-300' : 'text-neutral-500'
+                      }`}
                   >
                     Splits Couples ({data.guestEntries.length})
                   </span>
@@ -467,20 +497,18 @@ export function LuckyDrawClient({
                     setCandidateWinner(null)
                     setReelEntry(null)
                   }}
-                  className={`flex min-h-12 flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
-                    drawMode === 'ticket'
+                  className={`flex min-h-12 flex-col items-start rounded-xl border px-3 py-2 text-left transition ${drawMode === 'ticket'
                       ? 'border-neutral-950 bg-neutral-950 text-white'
                       : 'border-neutral-200 bg-white text-neutral-800 hover:bg-neutral-50'
-                  }`}
+                    }`}
                 >
                   <span className="flex items-center gap-1.5 text-sm font-extrabold">
                     <Ticket className="h-4 w-4" />
                     Ticket-Wise
                   </span>
                   <span
-                    className={`text-[11px] font-semibold ${
-                      drawMode === 'ticket' ? 'text-neutral-300' : 'text-neutral-500'
-                    }`}
+                    className={`text-[11px] font-semibold ${drawMode === 'ticket' ? 'text-neutral-300' : 'text-neutral-500'
+                      }`}
                   >
                     1 per ticket ({data.ticketEntries.length})
                   </span>
@@ -501,20 +529,18 @@ export function LuckyDrawClient({
                     setCandidateWinner(null)
                     setReelEntry(null)
                   }}
-                  className={`flex min-h-12 flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
-                    attendanceScope === 'checked_in'
+                  className={`flex min-h-12 flex-col items-start rounded-xl border px-3 py-2 text-left transition ${attendanceScope === 'checked_in'
                       ? 'border-emerald-700 bg-emerald-700 text-white'
                       : 'border-neutral-200 bg-white text-neutral-800 hover:bg-neutral-50'
-                  }`}
+                    }`}
                 >
                   <span className="flex items-center gap-1.5 text-sm font-extrabold">
                     <UserCheck className="h-4 w-4" />
                     Checked-In
                   </span>
                   <span
-                    className={`text-[11px] font-semibold ${
-                      attendanceScope === 'checked_in' ? 'text-emerald-100' : 'text-neutral-500'
-                    }`}
+                    className={`text-[11px] font-semibold ${attendanceScope === 'checked_in' ? 'text-emerald-100' : 'text-neutral-500'
+                      }`}
                   >
                     At gate ({totalCheckedInForMode})
                   </span>
@@ -526,20 +552,18 @@ export function LuckyDrawClient({
                     setCandidateWinner(null)
                     setReelEntry(null)
                   }}
-                  className={`flex min-h-12 flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
-                    attendanceScope === 'all_confirmed'
+                  className={`flex min-h-12 flex-col items-start rounded-xl border px-3 py-2 text-left transition ${attendanceScope === 'all_confirmed'
                       ? 'border-neutral-950 bg-neutral-950 text-white'
                       : 'border-neutral-200 bg-white text-neutral-800 hover:bg-neutral-50'
-                  }`}
+                    }`}
                 >
                   <span className="flex items-center gap-1.5 text-sm font-extrabold">
                     <Ticket className="h-4 w-4" />
                     All Booked
                   </span>
                   <span
-                    className={`text-[11px] font-semibold ${
-                      attendanceScope === 'all_confirmed' ? 'text-neutral-300' : 'text-neutral-500'
-                    }`}
+                    className={`text-[11px] font-semibold ${attendanceScope === 'all_confirmed' ? 'text-neutral-300' : 'text-neutral-500'
+                      }`}
                   >
                     Confirmed ({baseEntries.length})
                   </span>
@@ -579,11 +603,10 @@ export function LuckyDrawClient({
                   return (
                     <label
                       key={typeName}
-                      className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold transition ${
-                        active
+                      className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold transition ${active
                           ? 'border-neutral-900 bg-neutral-900 text-white'
                           : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
-                      }`}
+                        }`}
                     >
                       <input
                         type="checkbox"
@@ -593,9 +616,8 @@ export function LuckyDrawClient({
                       />
                       <span>{typeName}</span>
                       <span
-                        className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
-                          active ? 'bg-white/20 text-white' : 'bg-neutral-100 text-neutral-500'
-                        }`}
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${active ? 'bg-white/20 text-white' : 'bg-neutral-100 text-neutral-500'
+                          }`}
                       >
                         {count}
                       </span>
@@ -668,11 +690,10 @@ export function LuckyDrawClient({
                         key={preset}
                         type="button"
                         onClick={() => setPrizeTitle(preset)}
-                        className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
-                          prizeTitle === preset
+                        className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${prizeTitle === preset
                             ? 'border-neutral-950 bg-neutral-950 text-white'
                             : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:bg-neutral-100'
-                        }`}
+                          }`}
                       >
                         {preset}
                       </button>
@@ -692,16 +713,14 @@ export function LuckyDrawClient({
                   {displayedEntry ? (
                     <>
                       <div
-                        className={`font-mono text-2xl font-extrabold tracking-widest sm:text-3xl ${
-                          candidateWinner ? 'text-emerald-400' : 'text-neutral-300'
-                        }`}
+                        className={`font-mono text-2xl font-extrabold tracking-widest sm:text-3xl ${candidateWinner ? 'text-emerald-400' : 'text-neutral-300'
+                          }`}
                       >
                         {displayedEntry.entryCode}
                       </div>
                       <div
-                        className={`mt-2 text-2xl font-black tracking-tight sm:text-4xl ${
-                          candidateWinner ? 'text-white' : 'text-neutral-200'
-                        }`}
+                        className={`mt-2 text-2xl font-black tracking-tight sm:text-4xl ${candidateWinner ? 'text-white' : 'text-neutral-200'
+                          }`}
                       >
                         {displayedEntry.displayName}
                       </div>
@@ -825,7 +844,10 @@ export function LuckyDrawClient({
                   Printable A4 Cut-Slip Grid
                 </h2>
                 <p className="text-sm text-neutral-600">
-                  <strong>{eligibleEntries.length}</strong>{' '}
+                  <strong>{filteredPrintSlips.length}</strong>{' '}
+                  {filteredPrintSlips.length !== eligibleEntries.length
+                    ? `of ${eligibleEntries.length} `
+                    : ''}
                   {drawMode === 'guest' ? 'individual guest' : 'ticket'} slips across{' '}
                   <strong>{printPages.length}</strong> A4{' '}
                   {printPages.length === 1 ? 'page' : 'pages'} (24 uniform slips per page · 3 × 8
@@ -835,18 +857,86 @@ export function LuckyDrawClient({
               <Button
                 type="button"
                 variant="primary"
-                disabled={eligibleEntries.length === 0}
+                disabled={filteredPrintSlips.length === 0}
                 onClick={() => window.print()}
               >
                 <Printer className="h-4 w-4" />
-                Print / Save PDF
+                Print / Save PDF ({filteredPrintSlips.length})
               </Button>
             </div>
 
-            {eligibleEntries.length === 0 ? (
+            {/* Print Range / Booking Filter */}
+            <div className="grid gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-3 sm:grid-cols-12 sm:items-end">
+              <div className="sm:col-span-3">
+                <label
+                  htmlFor="ld-print-from"
+                  className="mb-1 block text-xs font-bold text-neutral-700"
+                >
+                  From Serial #
+                </label>
+                <TextInput
+                  id="ld-print-from"
+                  type="number"
+                  min={1}
+                  max={Math.max(1, eligibleEntries.length)}
+                  value={printFromSerial}
+                  onChange={(e) => setPrintFromSerial(e.target.value)}
+                  placeholder="1"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label
+                  htmlFor="ld-print-to"
+                  className="mb-1 block text-xs font-bold text-neutral-700"
+                >
+                  To Serial #
+                </label>
+                <TextInput
+                  id="ld-print-to"
+                  type="number"
+                  min={1}
+                  max={Math.max(1, eligibleEntries.length)}
+                  value={printToSerial}
+                  onChange={(e) => setPrintToSerial(e.target.value)}
+                  placeholder={String(eligibleEntries.length || 1)}
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <label
+                  htmlFor="ld-print-search"
+                  className="mb-1 block text-xs font-bold text-neutral-700"
+                >
+                  Filter Booking / Guest (Optional)
+                </label>
+                <TextInput
+                  id="ld-print-search"
+                  value={printSearch}
+                  onChange={(e) => setPrintSearch(e.target.value)}
+                  placeholder="e.g. B061 or guest name…"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  fullWidth
+                  disabled={!printFromSerial && !printToSerial && !printSearch}
+                  onClick={() => {
+                    setPrintFromSerial('')
+                    setPrintToSerial('')
+                    setPrintSearch('')
+                  }}
+                >
+                  Reset
+                </Button>
+              </div>
+            </div>
+
+            {filteredPrintSlips.length === 0 ? (
               <EmptyState
                 title="No slips to print"
-                description="Switch to All Booked or adjust Ticket Type filters to generate printable slips."
+                description="Adjust the serial range, search filter, or attendance scope to generate printable slips."
               />
             ) : (
               <div className="rounded-xl border border-neutral-200 bg-neutral-100 p-3">
@@ -854,7 +944,7 @@ export function LuckyDrawClient({
                   Preview (Page 1 of {printPages.length}) — use Print / Save PDF for full A4 output
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                  {printPages[0].map((entry, idx) => (
+                  {printPages[0].map(({ entry, serial }) => (
                     <div
                       key={entry.key}
                       className="flex min-h-20 flex-col justify-between rounded border border-dashed border-neutral-500 bg-white p-2 text-neutral-950"
@@ -870,7 +960,7 @@ export function LuckyDrawClient({
                       </div>
                       <div className="flex items-center justify-between gap-1 text-[9px] font-semibold text-neutral-500">
                         <span className="truncate">{entry.ticketTypeName}</span>
-                        <span className="font-mono">#{String(idx + 1).padStart(3, '0')}</span>
+                        <span className="font-mono">#{String(serial).padStart(3, '0')}</span>
                       </div>
                     </div>
                   ))}
@@ -911,16 +1001,14 @@ export function LuckyDrawClient({
             {displayedEntry ? (
               <>
                 <div
-                  className={`font-mono text-3xl font-extrabold tracking-[0.2em] sm:text-5xl ${
-                    candidateWinner ? 'text-emerald-400' : 'text-neutral-400'
-                  }`}
+                  className={`font-mono text-3xl font-extrabold tracking-[0.2em] sm:text-5xl ${candidateWinner ? 'text-emerald-400' : 'text-neutral-400'
+                    }`}
                 >
                   {displayedEntry.entryCode}
                 </div>
                 <div
-                  className={`mt-4 max-w-4xl text-4xl font-black leading-tight tracking-tight sm:text-7xl ${
-                    candidateWinner ? 'text-white' : 'text-neutral-200'
-                  }`}
+                  className={`mt-4 max-w-4xl text-4xl font-black leading-tight tracking-tight sm:text-7xl ${candidateWinner ? 'text-white' : 'text-neutral-200'
+                    }`}
                 >
                   {displayedEntry.displayName}
                 </div>
@@ -981,38 +1069,35 @@ export function LuckyDrawClient({
       <div className="hidden print:block lucky-draw-print-root">
         {printPages.map((pageSlips, pageIdx) => (
           <section key={pageIdx} className="lucky-draw-print-sheet">
-            {pageSlips.map((entry, idx) => {
-              const serial = pageIdx * SLIPS_PER_PAGE + idx + 1
-              return (
-                <div key={entry.key} className="lucky-draw-slip">
-                  <div className="flex items-center justify-between gap-1 border-b border-neutral-300 pb-1">
-                    <span className="font-mono text-[11px] font-black text-neutral-950">
-                      {entry.entryCode}
+            {pageSlips.map(({ entry, serial }) => (
+              <div key={entry.key} className="lucky-draw-slip">
+                <div className="flex items-center justify-between gap-1 border-b border-neutral-300 pb-1">
+                  <span className="font-mono text-[11px] font-black text-neutral-950">
+                    {entry.entryCode}
+                  </span>
+                  {entry.tablesSummary ? (
+                    <span className="rounded border border-neutral-800 px-1 py-0.2 text-[9px] font-extrabold text-neutral-950">
+                      {entry.tablesSummary}
                     </span>
-                    {entry.tablesSummary ? (
-                      <span className="rounded border border-neutral-800 px-1 py-0.2 text-[9px] font-extrabold text-neutral-950">
-                        {entry.tablesSummary}
-                      </span>
-                    ) : (
-                      <span className="text-[8px] font-bold uppercase text-neutral-500">
-                        {data.event.code}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-1 items-center justify-center py-1 text-center">
-                    <span className="text-[13px] font-black leading-tight text-neutral-950">
-                      {entry.displayName}
+                  ) : (
+                    <span className="text-[8px] font-bold uppercase text-neutral-500">
+                      {data.event.code}
                     </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-1 border-t border-neutral-200 pt-1 text-[8.5px] font-bold text-neutral-600">
-                    <span className="truncate">{entry.ticketTypeName}</span>
-                    <span className="font-mono">
-                      {data.event.code} · #{String(serial).padStart(3, '0')}
-                    </span>
-                  </div>
+                  )}
                 </div>
-              )
-            })}
+                <div className="flex flex-1 items-center justify-center py-1 text-center">
+                  <span className="text-[13px] font-black leading-tight text-neutral-950">
+                    {entry.displayName}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-1 border-t border-neutral-200 pt-1 text-[8.5px] font-bold text-neutral-600">
+                  <span className="truncate">{entry.ticketTypeName}</span>
+                  <span className="font-mono">
+                    {data.event.code} · #{String(serial).padStart(3, '0')}
+                  </span>
+                </div>
+              </div>
+            ))}
           </section>
         ))}
       </div>
