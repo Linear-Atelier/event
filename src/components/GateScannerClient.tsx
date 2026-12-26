@@ -170,8 +170,7 @@ export function GateScannerClient({
   const [savingCheckin, setSavingCheckin] = useState(false)
   const [doorPaymentMethod, setDoorPaymentMethod] = useState<
     'RAZORPAY' | 'CASH' | 'OFFICER_UPI' | 'COMPLIMENTARY'
-  >('RAZORPAY')
-  const [doorPaymentConfirmed, setDoorPaymentConfirmed] = useState(false)
+  >(razorpayEnabled ? 'RAZORPAY' : 'CASH')
   const [doorRzpLink, setDoorRzpLink] = useState<string | null>(null)
   const [doorRzpLoading, setDoorRzpLoading] = useState(false)
   const [doorRzpError, setDoorRzpError] = useState<string | null>(null)
@@ -343,12 +342,11 @@ export function GateScannerClient({
       setCheckedSlotIds(preTicked)
       setSigStatus(verification)
       setScanMethod(method)
-      setDoorPaymentMethod(isOnline ? 'RAZORPAY' : 'CASH')
-      setDoorPaymentConfirmed(false)
+      setDoorPaymentMethod(razorpayEnabled && isOnline ? 'RAZORPAY' : 'CASH')
       setDoorRzpLink(null)
       setDoorRzpError(null)
     },
-    [isOnline, isScanOpen, scanLockedMessage],
+    [isOnline, isScanOpen, razorpayEnabled, scanLockedMessage],
   )
 
   const handleQrDecoded = useCallback(
@@ -597,7 +595,7 @@ export function GateScannerClient({
   }, [activeBooking, doorPaymentMethod, doorRzpLink])
 
   async function handleGenerateDoorRazorpay() {
-    if (!activeBooking || !isOnline) return
+    if (!razorpayEnabled || !activeBooking || !isOnline) return
     setDoorRzpLoading(true)
     setDoorRzpError(null)
     try {
@@ -646,7 +644,7 @@ export function GateScannerClient({
     }
     const needsDoorPayment =
       activeBooking.status === 'pay_at_door' || activeBooking.paymentStatus !== 'paid'
-    if (needsDoorPayment && (doorPaymentMethod === 'RAZORPAY' || !doorPaymentConfirmed)) {
+    if (needsDoorPayment && doorPaymentMethod === 'RAZORPAY') {
       return
     }
 
@@ -1136,7 +1134,7 @@ export function GateScannerClient({
                   activeBooking.status === 'cancelled' ||
                   (activeBooking.status === 'pay_at_door' ||
                     activeBooking.paymentStatus !== 'paid'
-                    ? doorPaymentMethod === 'RAZORPAY' || !doorPaymentConfirmed
+                    ? doorPaymentMethod === 'RAZORPAY'
                     : activeSlots.every((s) => Boolean(s.checkedInAt)))
                 }
                 onClick={handleConfirmCheckin}
@@ -1152,9 +1150,14 @@ export function GateScannerClient({
                         ? activeSlots.every((s) => Boolean(s.checkedInAt))
                           ? 'Mark Free (₹0)'
                           : 'Mark Free & Check In'
-                        : activeSlots.every((s) => Boolean(s.checkedInAt))
-                          ? `Collect ₹${activeBooking.totalAmount.toLocaleString('en-IN')}`
-                          : `Collect ₹${activeBooking.totalAmount.toLocaleString('en-IN')} & Check In`
+                        : (() => {
+                            const modeLabel =
+                              doorPaymentMethod === 'OFFICER_UPI' ? 'UPI' : 'Cash'
+                            const amtLabel = `₹${activeBooking.totalAmount.toLocaleString('en-IN')}`
+                            return activeSlots.every((s) => Boolean(s.checkedInAt))
+                              ? `Collect ${amtLabel} (${modeLabel})`
+                              : `Collect ${amtLabel} (${modeLabel}) & Check In`
+                          })()
                     : 'Check-In'}
               </Button>
             </div>
@@ -1213,7 +1216,6 @@ export function GateScannerClient({
                         disabled={opt.key === 'RAZORPAY' && !isOnline}
                         onClick={() => {
                           setDoorPaymentMethod(opt.key)
-                          setDoorPaymentConfirmed(false)
                           setDoorRzpError(null)
                         }}
                         className={`min-h-12 rounded-xl px-3 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-45 ${doorPaymentMethod === opt.key
@@ -1226,7 +1228,7 @@ export function GateScannerClient({
                     ))}
                   </div>
 
-                  {doorPaymentMethod === 'RAZORPAY' ? (
+                  {doorPaymentMethod === 'RAZORPAY' && (
                     <div className="mt-3 ">
                       {doorRzpLink ? (
                         <div className="flex flex-col items-center gap-2.5">
@@ -1262,20 +1264,6 @@ export function GateScannerClient({
                         </div>
                       )}
                     </div>
-                  ) : (
-                    <label className="mt-3 flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-amber-300 bg-white px-3.5 py-2.5 font-bold text-amber-950">
-                      <input
-                        type="checkbox"
-                        checked={doorPaymentConfirmed}
-                        onChange={(e) => setDoorPaymentConfirmed(e.target.checked)}
-                        className="h-6 w-6 shrink-0 rounded accent-amber-800"
-                      />
-                      <span>
-                        {doorPaymentMethod === 'COMPLIMENTARY'
-                          ? 'Confirm Complimentary entry (₹0)'
-                          : `Collected ₹${activeBooking.totalAmount.toLocaleString('en-IN')} via ${doorPaymentMethod === 'OFFICER_UPI' ? 'Officer UPI' : 'Cash'}`}
-                      </span>
-                    </label>
                   )}
                 </div>
               )}

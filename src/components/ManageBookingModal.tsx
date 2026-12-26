@@ -110,7 +110,9 @@ export function ManageBookingModal({
   >(effectivePaidAmount <= 0 ? 'NONE' : canRazorpayRefund ? 'RAZORPAY_API' : 'OFFLINE_CASH')
   const [refundReference, setRefundReference] = useState('')
   const [cancelReason, setCancelReason] = useState('')
-  const [sendCancelEmail, setSendCancelEmail] = useState(Boolean(booking.email))
+  const [cancelNotifyChannels, setCancelNotifyChannels] = useState<
+    'both' | 'whatsapp' | 'email' | 'none'
+  >(booking.email ? 'both' : 'whatsapp')
 
   const assignedLabels = useMemo(
     () => booking.assignedTableLabels || [],
@@ -326,7 +328,7 @@ export function ManageBookingModal({
           refundMethod: numericRefund <= 0 ? 'NONE' : refundMethod,
           refundReference,
           reason: cancelReason,
-          sendEmail: sendCancelEmail,
+          notificationChannels: cancelNotifyChannels,
         }),
       })
       const data = await res.json()
@@ -334,8 +336,11 @@ export function ManageBookingModal({
         setError(data.error || 'Failed to cancel booking')
         return
       }
+      const notifyParts: string[] = []
+      if (data.notificationResult?.whatsapp === 'sent') notifyParts.push('WhatsApp sent')
+      if (data.notificationResult?.email === 'sent') notifyParts.push('Email sent')
       onUpdated(
-        `Booking ${booking.bookingCode} cancelled${numericRefund > 0 ? ` · Refunded ₹${numericRefund.toLocaleString('en-IN')}` : ''}${data.releasedTablesCount ? ` · Released ${data.releasedTablesCount} table(s)` : ''}.`,
+        `Booking ${booking.bookingCode} cancelled${numericRefund > 0 ? ` · Refunded ₹${numericRefund.toLocaleString('en-IN')}` : ''}${data.releasedTablesCount ? ` · Released ${data.releasedTablesCount} table(s)` : ''}${notifyParts.length > 0 ? ` · ${notifyParts.join(', ')}` : ''}.`,
       )
     } catch {
       setError('Network error while cancelling booking.')
@@ -992,17 +997,52 @@ export function ManageBookingModal({
               />
             </div>
 
-            {booking.email && (
-              <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-sm font-bold text-neutral-900">
-                <input
-                  type="checkbox"
-                  checked={sendCancelEmail}
-                  onChange={(e) => setSendCancelEmail(e.target.checked)}
-                  className="h-6 w-6 rounded accent-neutral-900"
-                />
-                <span>Send cancellation email to {booking.email}</span>
-              </label>
-            )}
+            <div>
+              <FieldLabel>Send Cancellation &amp; Refund Notice</FieldLabel>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {(
+                  [
+                    {
+                      key: 'both',
+                      label: 'Both',
+                      disabled: !booking.email,
+                    },
+                    {
+                      key: 'whatsapp',
+                      label: 'WhatsApp',
+                      disabled: false,
+                    },
+                    {
+                      key: 'email',
+                      label: 'Email',
+                      disabled: !booking.email,
+                    },
+                    {
+                      key: 'none',
+                      label: "Don't Send",
+                      disabled: false,
+                    },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    disabled={opt.disabled}
+                    onClick={() => setCancelNotifyChannels(opt.key)}
+                    className={`min-h-11 rounded-xl border px-3 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                      cancelNotifyChannels === opt.key
+                        ? 'border-neutral-900 bg-neutral-900 text-white'
+                        : 'border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-50'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-xs text-neutral-500">
+                Includes booking ref, cancelled tickets, paid amount, refund amount &amp; method.
+              </p>
+            </div>
 
             <div className="flex gap-2.5 pt-2">
               <Button type="button" variant="secondary" onClick={onClose} className="flex-1">

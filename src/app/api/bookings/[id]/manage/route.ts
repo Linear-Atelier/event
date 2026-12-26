@@ -477,7 +477,19 @@ export async function POST(
 
       let refundReference = String(body.refundReference || '').trim()
       const reason = String(body.reason || '').trim()
+      const requestedChannels = body.notificationChannels as
+        | 'both'
+        | 'whatsapp'
+        | 'email'
+        | 'none'
+        | undefined
       const sendEmail = Boolean(body.sendEmail)
+      const resolvedChannels: 'both' | 'whatsapp' | 'email' | 'none' =
+        requestedChannels && ['both', 'whatsapp', 'email', 'none'].includes(requestedChannels)
+          ? requestedChannels
+          : sendEmail
+            ? 'email'
+            : 'none'
 
       // Execute automated Razorpay Refund API if requested
       if (refundAmount > 0 && refundMethod === 'RAZORPAY_API') {
@@ -549,7 +561,7 @@ export async function POST(
       })
 
       let notificationResult = null
-      if (sendEmail && booking.email) {
+      if (resolvedChannels !== 'none') {
         const ticketsRes = await payload.find({
           collection: 'booking-tickets',
           overrideAccess: true,
@@ -574,7 +586,12 @@ export async function POST(
             tablesSummary: 'Released',
             ticketCodes: ticketsRes.docs.map((t) => t.ticketCode),
             trigger: 'cancelled',
-            channels: 'email',
+            channels: resolvedChannels,
+            paidAmount: effectivePaidAmount,
+            refundAmount,
+            refundMethod,
+            refundReference: refundReference || null,
+            cancelReason: reason || null,
           })
         } catch {
           // Non-fatal
